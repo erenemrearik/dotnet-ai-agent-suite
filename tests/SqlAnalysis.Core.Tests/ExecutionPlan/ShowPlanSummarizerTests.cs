@@ -180,6 +180,24 @@ public sealed class ShowPlanSummarizerTests
     }
 
     [Fact]
+    public void Lookup_advice_leaves_out_parameters_and_expressions()
+    {
+        // The shape SQL Server 2025 gives for WHERE [Status] = @status after a TOP ... ORDER BY seek.
+        var plan = SyntheticPlan("""
+            <RelOp PhysicalOp="Clustered Index Seek" EstimateRows="1" EstimateRebinds="400" EstimateRewinds="0">
+              <OutputList><ColumnReference Schema="[dbo]" Table="[Orders]" Column="Total"/><ColumnReference Column="Expr1002"/></OutputList>
+              <IndexScan Lookup="1"><Object Schema="[dbo]" Table="[Orders]" IndexKind="Clustered"/>
+                <Predicate><ScalarOperator>
+                  <ColumnReference Schema="[dbo]" Table="[Orders]" Column="Status"/><ColumnReference Column="@status"/>
+                </ScalarOperator></Predicate>
+              </IndexScan>
+            </RelOp>
+            """);
+
+        Summarizer.Summarize(plan).Findings.ShouldHaveSingleItem().Message.ShouldContain("fetch Total, Status;");
+    }
+
+    [Fact]
     public void Long_column_lists_are_capped_and_mark_the_summary_truncated()
     {
         var plan = SyntheticPlan($"""

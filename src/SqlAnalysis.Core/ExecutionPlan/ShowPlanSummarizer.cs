@@ -172,7 +172,10 @@ public sealed partial class ShowPlanSummarizer : IShowPlanSummarizer
                 // reads; the latter are not in the OutputList.
                 var returned = relOp.Element(Ns + "OutputList")?.Elements(Ns + "ColumnReference") ?? [];
                 var filtered = access.Element(Ns + "Predicate")?.Descendants(Ns + "ColumnReference") ?? [];
+                // Parameters (@status) and computed expressions are ColumnReferences too, but carry
+                // no Table: they are not columns an index could include.
                 var columns = returned.Concat(filtered)
+                    .Where(c => c.Attribute("Table") is not null)
                     .Select(c => (string?)c.Attribute("Column"))
                     .OfType<string>()
                     .Distinct(StringComparer.OrdinalIgnoreCase)
