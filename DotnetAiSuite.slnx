@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SqlAnalysis.Core/SqlAnalysis.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SqlAnalysis.Core.Tests/SqlAnalysis.Core.Tests.csproj" />
+  </Folder>
+</Solution>
