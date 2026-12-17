@@ -43,7 +43,11 @@ alternative.
 
 The analyzer follows execution paths. It skips procedure, function and trigger bodies. It also
 tracks tables created earlier in the same script, transaction depth and `IF`/`ELSE` branches, and
-it analyses constant dynamic SQL (`EXEC`, `sp_executesql`) up to three levels deep.
+it analyses constant dynamic SQL (`EXEC`, `sp_executesql`) up to three levels deep. Dynamic SQL
+built from variables is reported as `ESG000`, with one exception: the
+`EXEC(N'ALTER TABLE [T] DROP CONSTRAINT ' + @var + ';')` that EF Core emits before dropping or
+altering a column. It is recognised only in EF Core's exact form, with `@var` declared in the same
+batch as `nvarchar(max)` and set only from `QUOTENAME`.
 
 The analyzer only sees the script. It does not connect to a database, so it cannot know about
 indexes or data that already exist there.
@@ -116,6 +120,14 @@ database tools return an error that explains how to configure a connection. Use 
 has only `db_datareader` and `SHOWPLAN` on a non-production database. Connection and login errors
 reach the agent without the server, database or login name. The server writes logs to stderr,
 because stdout carries the protocol.
+
+## Sample
+
+[`samples/BrokenShop.Api`](samples/BrokenShop.Api/README.md) is a small EF Core shop API with
+deliberate mistakes: a release migration that trips five of the six rules, queries that scan
+instead of seek, a missing index and an N+1 loop. `dotnet run -- setup` creates its database on
+LocalDB or any SQL Server, and `dotnet run -- sql` and `dotnet run -- script` print the SQL to
+feed the MCP tools.
 
 ## Requirements
 
