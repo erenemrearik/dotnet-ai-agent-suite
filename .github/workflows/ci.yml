@@ -52,3 +52,10 @@ jobs:
           exit 1
 
       - run: dotnet test --configuration Release --no-build
+
+      # Scores the tools against the labelled cases in evals/ and shows the table on the run page.
+      - name: Eval
+        shell: bash
+        run: |
+          dotnet run --project evals/EfSqlGuard.Evals --configuration Release --no-build -- --require-server \
+            | tee -a "$GITHUB_STEP_SUMMARY"
