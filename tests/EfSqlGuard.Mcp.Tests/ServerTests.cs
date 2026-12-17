@@ -2,6 +2,8 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using SqlAnalysis.Core.ExecutionPlan;
+using SqlAnalysis.Core.Models;
+using SqlAnalysis.Core.Schema;
 
 namespace EfSqlGuard.Mcp.Tests;
 
@@ -18,13 +20,13 @@ public sealed class ServerTests
         string.Concat(result.Content.OfType<TextContentBlock>().Select(t => t.Text));
 
     [Fact]
-    public async Task Lists_two_read_only_tools()
+    public async Task Lists_three_read_only_tools()
     {
         await using var server = await InMemoryServer.StartAsync();
 
         var tools = await server.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        tools.Select(t => t.Name).Order(StringComparer.Ordinal).ShouldBe(["analyze_ef_query", "audit_ef_migration"]);
+        tools.Select(t => t.Name).Order(StringComparer.Ordinal).ShouldBe(["analyze_ef_query", "audit_ef_migration", "inspect_schema_safe"]);
         foreach (var tool in tools)
         {
             var annotations = tool.ProtocolTool.Annotations.ShouldNotBeNull();
@@ -164,8 +166,55 @@ public sealed class ServerTests
         summary.GetProperty("findings")[0].GetProperty("kind").GetString().ShouldBe("IndexScan");
     }
 
+    [Fact]
+    public async Task Schema_inspection_without_a_connection_explains_how_to_configure_one()
+    {
+        await using var server = await InMemoryServer.StartAsync();
+
+        var result = await server.CallAsync("inspect_schema_safe", "tableNames", new List<string> { "dbo.Orders" });
+
+        result.IsError.ShouldBe(true);
+        Text(result).ShouldContain(EfSqlGuardOptions.ConnectionVariable);
+    }
+
+    [Fact]
+    public async Task Schema_inspection_refuses_other_databases_before_connecting()
+    {
+        var options = new EfSqlGuardOptions { ConnectionString = "Server=tcp:127.0.0.1,1;Connect Timeout=1;Integrated Security=true" };
+        await using var server = await InMemoryServer.StartAsync(options);
+
+        var result = await server.CallAsync("inspect_schema_safe", "tableNames", new List<string> { "otherdb.dbo.Orders" });
+
+        result.IsError.ShouldBe(true);
+        Text(result).ShouldContain("another database");
+    }
+
+    [Fact]
+    public async Task Schema_inspection_returns_the_summary()
+    {
+        var summary = new SchemaSummary(
+            [new TableSummary("[dbo].[Orders]", 42, IsHeap: false, Indexes: [], ForeignKeys: [])],
+            NotFound: ["dbo.Nope"],
+            Truncated: false);
+        await using var server = await InMemoryServer.StartAsync(overrides: services =>
+            services.AddSingleton<ISchemaInspector>(new FixedSchemaInspector(summary)));
+
+        var result = await server.CallAsync("inspect_schema_safe", "tableNames", new List<string> { "dbo.Orders", "dbo.Nope" });
+
+        result.IsError.ShouldNotBe(true);
+        var json = Json(result);
+        json.GetProperty("tables")[0].GetProperty("approximateRowCount").GetInt64().ShouldBe(42);
+        json.GetProperty("notFound")[0].GetString().ShouldBe("dbo.Nope");
+    }
+
     private sealed class FixedPlanFetcher(string plan) : IShowPlanXmlFetcher
     {
         public Task<string> FetchAsync(string sql, CancellationToken cancellationToken = default) => Task.FromResult(plan);
+    }
+
+    private sealed class FixedSchemaInspector(SchemaSummary summary) : ISchemaInspector
+    {
+        public Task<SchemaSummary> InspectAsync(IReadOnlyList<string> tableNames, CancellationToken cancellationToken = default) =>
+            Task.FromResult(summary);
     }
 }

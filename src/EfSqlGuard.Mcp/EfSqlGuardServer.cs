@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using SqlAnalysis.Core.ExecutionPlan;
+using SqlAnalysis.Core.Schema;
 using SqlAnalysis.Core.ScriptDom;
 
 namespace EfSqlGuard.Mcp;
@@ -27,6 +28,7 @@ public static class EfSqlGuardServer
         services.AddSingleton<IMigrationSafetyAnalyzer>(_ => new MigrationSafetyAnalyzer());
         services.AddSingleton<IShowPlanSummarizer, ShowPlanSummarizer>();
         services.AddSingleton<IShowPlanXmlFetcher, ConfiguredShowPlanFetcher>();
+        services.AddSingleton<ISchemaInspector, ConfiguredSchemaInspector>();
         return services;
     }
 
@@ -43,7 +45,8 @@ public static class EfSqlGuardServer
                 };
             })
             .WithTools<MigrationTools>(JsonOptions)
-            .WithTools<EfQueryTools>(JsonOptions);
+            .WithTools<EfQueryTools>(JsonOptions)
+            .WithTools<SchemaTools>(JsonOptions);
 
     private static JsonSerializerOptions CreateJsonOptions()
     {

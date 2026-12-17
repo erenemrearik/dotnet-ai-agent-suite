@@ -1,5 +1,7 @@
 using ModelContextProtocol;
 using SqlAnalysis.Core.ExecutionPlan;
+using SqlAnalysis.Core.Models;
+using SqlAnalysis.Core.Schema;
 
 namespace EfSqlGuard.Mcp;
 
@@ -47,4 +49,12 @@ internal sealed class ConfiguredShowPlanFetcher(EfSqlGuardOptions options) : ISh
 
     public Task<string> FetchAsync(string sql, CancellationToken cancellationToken = default) =>
         _fetcher.Service.FetchAsync(sql, cancellationToken);
+}
+
+internal sealed class ConfiguredSchemaInspector(EfSqlGuardOptions options) : ISchemaInspector
+{
+    private readonly Configured<SchemaInspector> _inspector = new(options, c => new SchemaInspector(c));
+
+    public Task<SchemaSummary> InspectAsync(IReadOnlyList<string> tableNames, CancellationToken cancellationToken = default) =>
+        _inspector.Service.InspectAsync(tableNames, cancellationToken);
 }

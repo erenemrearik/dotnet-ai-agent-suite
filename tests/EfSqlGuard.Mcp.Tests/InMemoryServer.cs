@@ -42,7 +42,7 @@ internal sealed class InMemoryServer : IAsyncDisposable
         return new InMemoryServer(host, client);
     }
 
-    public ValueTask<CallToolResult> CallAsync(string tool, string argument, string value) =>
+    public ValueTask<CallToolResult> CallAsync(string tool, string argument, object? value) =>
         Client.CallToolAsync(
             tool,
             new Dictionary<string, object?> { [argument] = value },
