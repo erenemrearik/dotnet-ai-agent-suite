@@ -72,16 +72,21 @@ the connection but does not make it read-only.
 
 ## MCP server
 
-`src/EfSqlGuard.Mcp` exposes both analyses to AI agents as a local STDIO MCP server. Both tools are
-read-only.
+`src/EfSqlGuard.Mcp` exposes these analyses to AI agents as a local STDIO MCP server. All tools
+are read-only.
 
 | Tool | Input | Needs a database |
 | --- | --- | --- |
 | `audit_ef_migration` | `migrationSql`: a migration script, e.g. from `dotnet ef migrations script` | No |
 | `analyze_ef_query` | `sql`: a query from EF Core's `ToQueryString()` | Yes |
+| `inspect_schema_safe` | `tableNames`: up to 5 names such as `dbo.Orders` | Yes |
 
-Results are JSON, and severities are names such as `"High"`. A rejected input returns a tool error
-that explains why.
+`inspect_schema_safe` reads only catalog views. It reports each table's approximate row count, its
+indexes and its foreign keys, and it shows whether each foreign key has a supporting index. Table
+names are sent as query parameters. Names that point to another database or server are refused.
+
+Results are JSON text, and severities are names such as `"High"`. The tools declare no output
+schema, which keeps the tool list small. A rejected input returns a tool error that explains why.
 
 The package is not published yet, so build the server from a clone:
 
@@ -106,8 +111,8 @@ on stdout would corrupt the protocol. Most MCP clients accept this configuration
 }
 ```
 
-`EF_SQL_GUARD_CONNECTION` is optional. Without it, `audit_ef_migration` still works, and
-`analyze_ef_query` returns an error that explains how to configure a connection. Use a login that
+`EF_SQL_GUARD_CONNECTION` is optional. Without it, `audit_ef_migration` still works, and the two
+database tools return an error that explains how to configure a connection. Use a login that
 has only `db_datareader` and `SHOWPLAN` on a non-production database. Connection and login errors
 reach the agent without the server, database or login name. The server writes logs to stderr,
 because stdout carries the protocol.
