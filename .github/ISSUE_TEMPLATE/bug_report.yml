@@ -1,0 +1,37 @@
+name: Wrong result or bug
+description: The analyzer missed an unsafe statement, flagged a safe one, or failed.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove table names, data and connection strings you don't want to make public before pasting.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Commit of this project, .NET SDK (`dotnet --version`), and where the script came from
+      placeholder: main @ 2494499, .NET SDK 11.0.101, EF Core 10 migration script
+    validations:
+      required: true
+  - type: textarea
+    id: script
+    attributes:
+      label: Script
+      description: The smallest T-SQL script that shows the problem.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What you got
+      description: The findings (rule id, line, message) or the error.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
