@@ -59,3 +59,9 @@ jobs:
         run: |
           dotnet run --project evals/EfSqlGuard.Evals --configuration Release --no-build -- --require-server \
             | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Keeps the README demo working: it calls the built MCP server on the BrokenShop sample.
+      - name: Demo
+        env:
+          EF_SQL_GUARD_DEMO_SERVER: ${{ env.SQLANALYSIS_TEST_SQLSERVER }}
+        run: dotnet run demo/Demo.cs

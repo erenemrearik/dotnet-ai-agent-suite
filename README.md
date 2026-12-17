@@ -7,6 +7,14 @@
 Read-only .NET tools that let AI agents analyse SQL Server safely. The goal is to expose them as
 Model Context Protocol (MCP) servers.
 
+![The MCP server auditing the BrokenShop release migration and summarising two query plans](docs/demo.gif)
+
+The demo calls the MCP server over stdio the way an agent does, on the [BrokenShop sample](#sample).
+Run it with `dotnet build src/EfSqlGuard.Mcp -c Release` and then `dotnet run demo/Demo.cs`, which
+creates its own `EfSqlGuardDemo` database on LocalDB, or on the server named by the
+`EF_SQL_GUARD_DEMO_SERVER` connection string. [`demo/RenderGif.cs`](demo/RenderGif.cs) turns its
+output into the GIF above.
+
 ## Status
 
 Early stage, work in progress. APIs may change.
