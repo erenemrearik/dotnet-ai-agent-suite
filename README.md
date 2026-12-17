@@ -70,9 +70,47 @@ returns no plan for it under SHOWPLAN. Linked servers and `OPENROWSET` are rejec
 with a login that has only `db_datareader` and `SHOWPLAN`: `ApplicationIntent=ReadOnly` routes
 the connection but does not make it read-only.
 
-## Planned
+## MCP server
 
-An MCP server that exposes the migration audit and the plan summary to AI agents.
+`src/EfSqlGuard.Mcp` exposes both analyses to AI agents as a local STDIO MCP server. Both tools are
+read-only.
+
+| Tool | Input | Needs a database |
+| --- | --- | --- |
+| `audit_ef_migration` | `migrationSql`: a migration script, e.g. from `dotnet ef migrations script` | No |
+| `analyze_ef_query` | `sql`: a query from EF Core's `ToQueryString()` | Yes |
+
+Results are JSON, and severities are names such as `"High"`. A rejected input returns a tool error
+that explains why.
+
+The package is not published yet, so build the server from a clone:
+
+```
+dotnet build src/EfSqlGuard.Mcp -c Release
+```
+
+Then point the MCP client at the built DLL. Start the DLL itself, not `dotnet run`: build output
+on stdout would corrupt the protocol. Most MCP clients accept this configuration:
+
+```json
+{
+  "mcpServers": {
+    "ef-sql-guard": {
+      "command": "dotnet",
+      "args": ["/path/to/dotnet-ai-agent-suite/src/EfSqlGuard.Mcp/bin/Release/net10.0/EfSqlGuard.Mcp.dll"],
+      "env": {
+        "EF_SQL_GUARD_CONNECTION": "Server=...;Database=...;User Id=plan_reader;Password=..."
+      }
+    }
+  }
+}
+```
+
+`EF_SQL_GUARD_CONNECTION` is optional. Without it, `audit_ef_migration` still works, and
+`analyze_ef_query` returns an error that explains how to configure a connection. Use a login that
+has only `db_datareader` and `SHOWPLAN` on a non-production database. Connection and login errors
+reach the agent without the server, database or login name. The server writes logs to stderr,
+because stdout carries the protocol.
 
 ## Requirements
 
