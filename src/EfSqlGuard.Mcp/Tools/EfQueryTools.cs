@@ -1,6 +1,4 @@
 using System.ComponentModel;
-using Microsoft.Data.SqlClient;
-using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using SqlAnalysis.Core.ExecutionPlan;
 using SqlAnalysis.Core.Models;
@@ -29,23 +27,10 @@ public sealed class EfQueryTools(
     {
         ToolInput.Require(sql, nameof(sql), options.MaxSqlCharacters);
 
-        string plan;
-        try
-        {
-            plan = await fetcher.FetchAsync(sql, cancellationToken).ConfigureAwait(false);
-        }
-        catch (ArgumentException e)
-        {
-            throw new McpException(e.Message, e); // The query was refused before reaching the server.
-        }
-        catch (SqlException e)
-        {
-            throw new McpException(SqlServerErrors.Describe(e, options.ConnectionString), e);
-        }
-        catch (InvalidOperationException e)
-        {
-            throw new McpException(SqlServerErrors.Redact(e.Message, options.ConnectionString), e);
-        }
+        var plan = await DatabaseCall.RunAsync(
+            () => fetcher.FetchAsync(sql, cancellationToken),
+            options.ConnectionString,
+            "SQL Server could not compile the query").ConfigureAwait(false);
 
         return summarizer.Summarize(plan);
     }

@@ -16,7 +16,8 @@ internal static class SqlServerErrors
     private static readonly FrozenSet<int> ConnectionErrorNumbers =
         FrozenSet.Create(916, 4060, 4064, 18452, 18456, 18486, 18487, 18488);
 
-    public static string Describe(SqlException exception, string? connectionString)
+    // failure: what went wrong, e.g. "SQL Server could not compile the query".
+    public static string Describe(SqlException exception, string? connectionString, string failure)
     {
         if (exception.Class >= 20 || ConnectionErrorNumbers.Contains(exception.Number))
         {
@@ -30,8 +31,7 @@ internal static class SqlServerErrors
             messages.Add(exception.Message);
         }
 
-        return "SQL Server could not compile the query: "
-            + Redact(Limit(messages), connectionString);
+        return $"{failure}: {Redact(Limit(messages), connectionString)}";
     }
 
     internal const int MaxMessages = 5;

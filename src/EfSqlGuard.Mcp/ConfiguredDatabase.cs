@@ -4,10 +4,11 @@ using SqlAnalysis.Core.ExecutionPlan;
 namespace EfSqlGuard.Mcp;
 
 /// <summary>
-/// The plan fetcher the tools use: the real fetcher when a valid connection string is configured,
-/// otherwise a clear error telling the agent how to configure one.
+/// A database-backed service built from the configured connection string. When none is set, or it
+/// does not parse, using the service raises a tool error that tells the agent how to configure one.
 /// </summary>
-internal sealed class ConfiguredShowPlanFetcher : IShowPlanXmlFetcher
+internal sealed class Configured<T>
+    where T : class
 {
     internal const string NotConfiguredMessage =
         $"No database is configured. Set {EfSqlGuardOptions.ConnectionVariable} in the MCP server's environment "
@@ -17,10 +18,10 @@ internal sealed class ConfiguredShowPlanFetcher : IShowPlanXmlFetcher
     internal const string InvalidMessage =
         $"{EfSqlGuardOptions.ConnectionVariable} is not a valid SQL Server connection string.";
 
-    private readonly ShowPlanXmlFetcher? _fetcher;
+    private readonly T? _service;
     private readonly string _unavailableMessage = NotConfiguredMessage;
 
-    public ConfiguredShowPlanFetcher(EfSqlGuardOptions options)
+    public Configured(EfSqlGuardOptions options, Func<string, T> create)
     {
         if (options.ConnectionString is not { } connectionString)
         {
@@ -29,7 +30,7 @@ internal sealed class ConfiguredShowPlanFetcher : IShowPlanXmlFetcher
 
         try
         {
-            _fetcher = new ShowPlanXmlFetcher(connectionString);
+            _service = create(connectionString);
         }
         catch (ArgumentException)
         {
@@ -37,6 +38,13 @@ internal sealed class ConfiguredShowPlanFetcher : IShowPlanXmlFetcher
         }
     }
 
+    public T Service => _service ?? throw new McpException(_unavailableMessage);
+}
+
+internal sealed class ConfiguredShowPlanFetcher(EfSqlGuardOptions options) : IShowPlanXmlFetcher
+{
+    private readonly Configured<ShowPlanXmlFetcher> _fetcher = new(options, c => new ShowPlanXmlFetcher(c));
+
     public Task<string> FetchAsync(string sql, CancellationToken cancellationToken = default) =>
-        _fetcher?.FetchAsync(sql, cancellationToken) ?? throw new McpException(_unavailableMessage);
+        _fetcher.Service.FetchAsync(sql, cancellationToken);
 }
