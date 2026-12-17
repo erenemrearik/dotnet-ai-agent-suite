@@ -69,6 +69,29 @@ public sealed class SqlServerFixture : IAsyncLifetime
                 INSERT dbo.EventLog (Id, Kind) SELECT i, CONCAT('k', i % 50) FROM n;
                 INSERT dbo.Orders (Id, CustomerId, Total) SELECT Id, Id % 500, 1 FROM dbo.EventLog;
                 """);
+
+            // Schema tests use their own schema, so plan tests keep seeing the same dbo tables.
+            await ExecuteAsync(ConnectionString, "CREATE SCHEMA shop;");
+            await ExecuteAsync(ConnectionString, """
+                CREATE TABLE shop.Customers (Id int NOT NULL CONSTRAINT PK_Customers PRIMARY KEY,
+                    Email nvarchar(200) NOT NULL, Deleted bit NOT NULL);
+                CREATE UNIQUE INDEX UX_Customers_Email ON shop.Customers (Email) WHERE Deleted = 0;
+                CREATE TABLE shop.Products (Id int NOT NULL CONSTRAINT PK_Products PRIMARY KEY);
+                CREATE TABLE shop.[Order Lines] (OrderId int NOT NULL, LineNumber int NOT NULL, CustomerId int NOT NULL,
+                    ProductId int NOT NULL, Qty int NOT NULL,
+                    CONSTRAINT PK_OrderLines PRIMARY KEY (OrderId, LineNumber),
+                    CONSTRAINT FK_OrderLines_Customers FOREIGN KEY (CustomerId) REFERENCES shop.Customers (Id) ON DELETE CASCADE,
+                    CONSTRAINT FK_OrderLines_Products FOREIGN KEY (ProductId) REFERENCES shop.Products (Id));
+                CREATE INDEX IX_OrderLines_CustomerId ON shop.[Order Lines] (CustomerId);
+                CREATE INDEX IX_OrderLines_Qty ON shop.[Order Lines] (Qty DESC) INCLUDE (ProductId);
+                CREATE INDEX IX_OrderLines_ProductId_Positive ON shop.[Order Lines] (ProductId) WHERE Qty > 0;
+                CREATE TABLE shop.Orders (Id int NOT NULL);
+                CREATE TABLE shop.Documents (Id int NOT NULL CONSTRAINT PK_Documents PRIMARY KEY, Body xml NULL,
+                    Location geography NULL);
+                CREATE PRIMARY XML INDEX PXML_Documents_Body ON shop.Documents (Body);
+                CREATE SPATIAL INDEX SIX_Documents_Location ON shop.Documents (Location);
+                INSERT shop.Customers VALUES (1, N'a', 0), (2, N'b', 0), (3, N'c', 1);
+                """);
         }
         catch
         {
