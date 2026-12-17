@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.erenemrearik/ef-sql-guard",
+  "title": "EF SQL Guard",
+  "description": "Checks EF Core migration scripts and the estimated plans of EF Core queries on SQL Server.",
+  "version": "0.1.0-preview.1",
+  "websiteUrl": "https://github.com/erenemrearik/dotnet-ai-agent-suite",
+  "repository": {
+    "url": "https://github.com/erenemrearik/dotnet-ai-agent-suite",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "nuget",
+      "registryBaseUrl": "https://api.nuget.org",
+      "identifier": "EfSqlGuard.Mcp",
+      "version": "0.1.0-preview.1",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [],
+      "environmentVariables": [
+        {
+          "name": "EF_SQL_GUARD_CONNECTION",
+          "description": "Optional SQL Server connection string for analyze_ef_query and inspect_schema_safe. Use a login with only db_datareader and SHOWPLAN on a non-production database.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

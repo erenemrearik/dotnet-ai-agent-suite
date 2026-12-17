@@ -8,7 +8,18 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>ef-sql-guard-mcp</ToolCommandName>
     <PackageType>McpServer</PackageType>
+    <!-- Keep in step with .mcp/server.json (a test checks it). -->
+    <Version>0.1.0-preview.1</Version>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/erenemrearik/dotnet-ai-agent-suite</PackageProjectUrl>
+    <!-- dnx and dotnet tool start it on whatever newer runtime is installed. -->
+    <RollForward>Major</RollForward>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include=".mcp/server.json" Pack="true" PackagePath="/.mcp/" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" />
