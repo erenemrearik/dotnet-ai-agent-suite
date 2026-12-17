@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EfSqlGuard.Mcp\EfSqlGuard.Mcp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\SqlAnalysis.Core.Tests\TestData\Plans\missing-index.sqlplan" Link="TestData\missing-index.sqlplan" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\SqlAnalysis.Core.Tests\TestData\Migrations\ef-unsafe-release.sql" Link="TestData\ef-unsafe-release.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
