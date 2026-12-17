@@ -12,7 +12,24 @@ jobs:
   test:
     name: Build and test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+
+    # A throw-away SQL Server for the integration tests. It is reachable only from this job, so
+    # the sa password is derived from the run instead of being stored as a secret.
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2025-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: ${{ env.SA_PASSWORD }}
+        ports:
+          - 1433:1433
+
+    env:
+      SA_PASSWORD: "Ci-${{ github.run_id }}-${{ github.run_attempt }}-Sql!"
+      # Setting this makes the SQL Server tests run, and fail rather than skip if it is down.
+      SQLANALYSIS_TEST_SQLSERVER: "Server=localhost,1433;User ID=sa;Password=Ci-${{ github.run_id }}-${{ github.run_attempt }}-Sql!;TrustServerCertificate=true"
+
     steps:
       - uses: actions/checkout@v7
 
@@ -21,4 +38,17 @@ jobs:
           dotnet-version: 10.0.x
 
       - run: dotnet build --configuration Release
+
+      - name: Wait for SQL Server
+        run: |
+          for attempt in $(seq 1 40); do
+            if docker exec "${{ job.services.sqlserver.id }}" /opt/mssql-tools18/bin/sqlcmd \
+                -C -S localhost -U sa -P "$SA_PASSWORD" -Q "SELECT 1" -b > /dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs "${{ job.services.sqlserver.id }}" | tail -n 50
+          exit 1
+
       - run: dotnet test --configuration Release --no-build
