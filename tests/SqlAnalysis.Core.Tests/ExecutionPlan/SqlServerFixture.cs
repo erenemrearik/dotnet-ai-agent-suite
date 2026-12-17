@@ -3,17 +3,14 @@ using Microsoft.Data.SqlClient;
 namespace SqlAnalysis.Core.Tests.ExecutionPlan;
 
 /// <summary>
-/// Creates a throw-away database for plan tests. Uses the server in the
-/// <c>SQLANALYSIS_TEST_SQLSERVER</c> connection string, or LocalDB on Windows; when neither is
-/// reachable the tests that need it are skipped.
+/// Creates a throw-away database for plan and schema tests on the server
+/// <see cref="TestSqlServer"/> finds; when there is none the tests that need it are skipped.
 /// </summary>
 public sealed class SqlServerFixture : IAsyncLifetime
 {
     public const int EventLogRows = 5_000;
 
-    private const string EnvironmentVariable = "SQLANALYSIS_TEST_SQLSERVER";
-    private readonly string _databaseName = $"SqlAnalysisTests_{Guid.NewGuid():N}";
-    private string? _serverConnectionString;
+    private TestDatabase? _database;
 
     /// <summary>Connection string for the test database, or null when no server is available.</summary>
     public string? ConnectionString { get; private set; }
@@ -22,45 +19,25 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        var server = Environment.GetEnvironmentVariable(EnvironmentVariable);
-        if (string.IsNullOrWhiteSpace(server))
+        var (master, skipReason) = await TestSqlServer.GetAsync();
+        if (master is null)
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                SkipReason = $"No SQL Server: set {EnvironmentVariable} to run plan integration tests.";
-                return;
-            }
-
-            server = @"Server=(localdb)\MSSQLLocalDB;Integrated Security=true;TrustServerCertificate=true;Connect Timeout=60";
-        }
-
-        var master = new SqlConnectionStringBuilder(server) { InitialCatalog = "master" }.ConnectionString;
-        try
-        {
-            // Only an unreachable server skips the tests; any later setup error fails them.
-            await using var probe = new SqlConnection(master);
-            await probe.OpenAsync();
-        }
-        catch (SqlException e)
-        {
-            SkipReason = $"SQL Server is not reachable: {e.Message}";
+            SkipReason = skipReason;
             return;
         }
 
-        await ExecuteAsync(master, $"CREATE DATABASE [{_databaseName}];");
-        _serverConnectionString = master; // From here on DisposeAsync drops the database.
+        _database = await TestDatabase.CreateAsync(master, "SqlAnalysisTests"); // DisposeAsync drops it.
 
         // Max Pool Size = 1 makes every test reuse the same physical session, so a SHOWPLAN
         // setting left on by the fetcher would show up in the next query.
-        ConnectionString = new SqlConnectionStringBuilder(server)
+        ConnectionString = new SqlConnectionStringBuilder(_database.ConnectionString)
         {
-            InitialCatalog = _databaseName,
             MaxPoolSize = 1,
         }.ConnectionString;
 
         try
         {
-            await ExecuteAsync(ConnectionString, $"""
+            await TestSqlServer.ExecuteAsync(ConnectionString, $"""
                 CREATE TABLE dbo.EventLog (Id int NOT NULL, Kind varchar(20) NOT NULL);
                 CREATE TABLE dbo.Orders (Id int NOT NULL PRIMARY KEY, CustomerId int NOT NULL, Total decimal(10,2) NOT NULL);
                 CREATE INDEX IX_Orders_CustomerId ON dbo.Orders (CustomerId);
@@ -71,8 +48,8 @@ public sealed class SqlServerFixture : IAsyncLifetime
                 """);
 
             // Schema tests use their own schema, so plan tests keep seeing the same dbo tables.
-            await ExecuteAsync(ConnectionString, "CREATE SCHEMA shop;");
-            await ExecuteAsync(ConnectionString, """
+            await TestSqlServer.ExecuteAsync(ConnectionString, "CREATE SCHEMA shop;");
+            await TestSqlServer.ExecuteAsync(ConnectionString, """
                 CREATE TABLE shop.Customers (Id int NOT NULL CONSTRAINT PK_Customers PRIMARY KEY,
                     Email nvarchar(200) NOT NULL, Deleted bit NOT NULL);
                 CREATE UNIQUE INDEX UX_Customers_Email ON shop.Customers (Email) WHERE Deleted = 0;
@@ -96,27 +73,12 @@ public sealed class SqlServerFixture : IAsyncLifetime
         catch
         {
             // xUnit may not dispose a fixture whose setup failed; drop the database here, then fail.
-            await DropDatabaseAsync();
+            await _database.DisposeAsync();
             throw;
         }
     }
 
-    public async ValueTask DisposeAsync() => await DropDatabaseAsync();
-
-    private async Task DropDatabaseAsync()
-    {
-        if (_serverConnectionString is null)
-        {
-            return;
-        }
-
-        SqlConnection.ClearAllPools();
-        await ExecuteAsync(_serverConnectionString, $"""
-            ALTER DATABASE [{_databaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-            DROP DATABASE [{_databaseName}];
-            """);
-        _serverConnectionString = null;
-    }
+    public ValueTask DisposeAsync() => _database?.DisposeAsync() ?? ValueTask.CompletedTask;
 
     /// <summary>
     /// Counts rows over the same connection string the fetcher builds (it adds ReadOnly intent),
@@ -132,13 +94,5 @@ public sealed class SqlServerFixture : IAsyncLifetime
         await connection.OpenAsync();
         await using var command = new SqlCommand("SELECT COUNT(*) FROM dbo.EventLog;", connection);
         return (int)(await command.ExecuteScalarAsync())!;
-    }
-
-    private static async Task ExecuteAsync(string connectionString, string sql)
-    {
-        await using var connection = new SqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var command = new SqlCommand(sql, connection) { CommandTimeout = 120 };
-        await command.ExecuteNonQueryAsync();
     }
 }

@@ -18,6 +18,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\SqlAnalysis.Core.Tests\TestSqlServer.cs" Link="TestSqlServer.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="..\SqlAnalysis.Core.Tests\TestData\Plans\missing-index.sqlplan" Link="TestData\missing-index.sqlplan" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\SqlAnalysis.Core.Tests\TestData\Migrations\ef-unsafe-release.sql" Link="TestData\ef-unsafe-release.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
