@@ -11,6 +11,22 @@ Model Context Protocol (MCP) servers.
 
 Early stage, work in progress. APIs may change.
 
+## Accuracy
+
+48 hand-labelled cases in [`evals/`](evals) score the tools against what a careful reviewer would
+say about the same SQL, on SQL Server 2025. CI runs them on every push.
+
+| Tool | Cases | Exactly right | Misses | False alarms |
+| --- | ---: | ---: | ---: | ---: |
+| Migration audit | 36 | 32 | 0 | 4 (`ESG003` ×3, `ESG005` ×1) |
+| Plan summary | 12 | 11 | 1 (missing index SQL Server did not suggest) | 0 |
+
+The false alarms are known: `ESG003` flags every `ALTER COLUMN` with a type, including widening
+`nvarchar` and dropping `NOT NULL`, which only change metadata; `ESG005` cannot see indexes that
+already exist in the database. The audit also cannot tell that adding a `NOT NULL` column with a
+default rewrites every row on Standard and Express editions. See [evals/README.md](evals/README.md)
+for the cases and how to add one.
+
 ## What works today
 
 `src/SqlAnalysis.Core` contains a T-SQL migration safety analyzer built on
