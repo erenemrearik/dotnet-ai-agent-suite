@@ -38,7 +38,7 @@ public sealed class LocalDbTests
             "analyze_ef_query", "sql", "DECLARE @type nvarchar(2) = N'U';\nSELECT name FROM sys.objects WHERE type = @type;");
 
         result.IsError.ShouldNotBe(true);
-        result.StructuredContent.ShouldNotBeNull();
+        result.Content.OfType<TextContentBlock>().ShouldHaveSingleItem().Text.ShouldContain("\"findings\"");
     }
 
     [Fact]

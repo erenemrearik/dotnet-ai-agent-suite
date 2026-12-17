@@ -10,8 +10,9 @@ public sealed class ServerTests
     private static string TestData(string name) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", name));
 
-    private static JsonElement Structured(CallToolResult result) =>
-        JsonElement.Parse(JsonSerializer.Serialize(result.StructuredContent));
+    // Results are JSON text: no outputSchema keeps the tool list within the token budget.
+    private static JsonElement Json(CallToolResult result) =>
+        JsonElement.Parse(Text(result));
 
     private static string Text(CallToolResult result) =>
         string.Concat(result.Content.OfType<TextContentBlock>().Select(t => t.Text));
@@ -40,10 +41,17 @@ public sealed class ServerTests
 
         var tools = await server.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        // ~4 characters per token. Master plan: < 1,200 tokens for the whole server at start-up.
+        // ~4 characters per token. Budget: under 1,200 tokens for the whole server, about 180 per
+        // tool. Output schemas alone cost ~250 tokens per tool here, so tools return JSON text.
         var serialized = JsonSerializer.Serialize(tools.Select(t => t.ProtocolTool), EfSqlGuardServer.JsonOptions);
         TestContext.Current.SendDiagnosticMessage($"tools/list payload: {serialized.Length} characters");
         serialized.Length.ShouldBeLessThan(4_800);
+        foreach (var tool in tools)
+        {
+            tool.ProtocolTool.OutputSchema.ShouldBeNull();
+            JsonSerializer.Serialize(tool.ProtocolTool, EfSqlGuardServer.JsonOptions).Length
+                .ShouldBeLessThan(720, $"{tool.Name} definition is over ~180 tokens");
+        }
     }
 
     [Fact]
@@ -54,7 +62,7 @@ public sealed class ServerTests
         var result = await server.CallAsync("audit_ef_migration", "migrationSql", TestData("ef-unsafe-release.sql"));
 
         result.IsError.ShouldNotBe(true);
-        var audit = Structured(result);
+        var audit = Json(result);
         audit.GetProperty("isSafeForZeroDowntime").GetBoolean().ShouldBeFalse();
         var findings = audit.GetProperty("findings").EnumerateArray().ToList();
         findings.Select(f => f.GetProperty("ruleId").GetString()).Distinct().Count().ShouldBe(6);
@@ -150,7 +158,7 @@ public sealed class ServerTests
         var result = await server.CallAsync("analyze_ef_query", "sql", "SELECT Id FROM dbo.Orders WHERE Status = 'open';");
 
         result.IsError.ShouldNotBe(true);
-        var summary = Structured(result);
+        var summary = Json(result);
         summary.GetProperty("severity").GetString().ShouldBe("High");
         summary.GetProperty("missingIndexes")[0].GetProperty("table").GetString().ShouldBe("[dbo].[Orders]");
         summary.GetProperty("findings")[0].GetProperty("kind").GetString().ShouldBe("IndexScan");

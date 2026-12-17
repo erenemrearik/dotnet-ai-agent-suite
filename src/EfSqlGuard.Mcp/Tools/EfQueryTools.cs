@@ -16,8 +16,7 @@ public sealed class EfQueryTools(
         Title = "Analyze EF Core query plan",
         ReadOnly = true,
         Idempotent = true,
-        OpenWorld = false,
-        UseStructuredContent = true)]
+        OpenWorld = false)]
     [Description("Gets SQL Server's estimated plan for a query without running it and reports scans, "
         + "lookups, implicit conversions and missing indexes. Send SELECT with DECLARE lines for "
         + "parameters, as EF Core's ToQueryString() writes it.")]

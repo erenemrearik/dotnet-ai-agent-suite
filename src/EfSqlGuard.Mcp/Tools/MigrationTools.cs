@@ -13,8 +13,7 @@ public sealed class MigrationTools(IMigrationSafetyAnalyzer analyzer, EfSqlGuard
         Title = "Audit EF Core migration",
         ReadOnly = true,
         Idempotent = true,
-        OpenWorld = false,
-        UseStructuredContent = true)]
+        OpenWorld = false)]
     [Description("Checks a migration T-SQL script (e.g. 'dotnet ef migrations script' output) for statements "
         + "unsafe on a live database: NOT NULL adds, drops, type changes, offline indexes, unindexed foreign "
         + "keys, unbatched updates. Parses only; never runs SQL.")]
