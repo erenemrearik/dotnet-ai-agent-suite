@@ -113,6 +113,89 @@ public sealed class MigrationSafetyAnalyzerTests
     }
 
     [Fact]
+    public void Ef_core_dropping_a_default_constraint_by_variable_is_not_reported()
+    {
+        // What EF Core 10 emits before AlterColumn; here the ALTER COLUMN only widens the column.
+        const string sql = """
+            DECLARE @var nvarchar(max);
+            SELECT @var = QUOTENAME([d].[name])
+            FROM [sys].[default_constraints] [d]
+            INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+            WHERE ([d].[parent_object_id] = OBJECT_ID(N'[Customers]') AND [c].[name] = N'FullName');
+            IF @var IS NOT NULL EXEC(N'ALTER TABLE [Customers] DROP CONSTRAINT ' + @var + ';');
+            ALTER TABLE [Customers] ALTER COLUMN [FullName] nvarchar(400) NOT NULL;
+            """;
+
+        var result = Analyzer.Audit(sql);
+
+        result.Findings.ShouldAllBe(f => f.RuleId != MigrationSafetyAnalyzer.ParseErrorRuleId);
+    }
+
+    [Theory]
+    [InlineData("EXEC(N'ALTER TABLE [Customers] DROP COLUMN ' + @var + ';');")]
+    [InlineData("EXEC(N'ALTER TABLE ' + @var + N' DROP CONSTRAINT [DF_Customers_Name];');")]
+    [InlineData("EXEC(N'ALTER TABLE [Customers] DROP CONSTRAINT ' + @var + N'; DROP TABLE [Customers];');")]
+    [InlineData("EXEC(N'ALTER TABLE [Customers] DROP ' + @var + ';');")]
+    [InlineData("EXEC(N'DROP TABLE ' + @var);")]
+    [InlineData("EXEC(N'ALTER TABLE [Customers] DROP CONSTRAINT [DF_X] -- ' + @var + ';');")]
+    [InlineData("EXEC(N'ALTER TABLE [Customers] DROP CONSTRAINT ' + @var + N' ');")]
+    [InlineData("EXEC('ALTER TABLE [Customers] DROP CONSTRAINT ' + @var + ';');")]
+    public void Other_dynamic_sql_built_from_a_variable_stays_unanalysable(string exec)
+    {
+        var result = Analyzer.Audit($"DECLARE @var nvarchar(max);\nSELECT @var = QUOTENAME(N'X');\n{exec}");
+
+        result.Findings.ShouldContain(f => f.RuleId == MigrationSafetyAnalyzer.ParseErrorRuleId && f.LineNumber == 3);
+    }
+
+    [Theory]
+    [InlineData("DECLARE @var nvarchar(max) = N'[DF_X]; DROP TABLE [Customers]';")]
+    [InlineData("DECLARE @var nvarchar(max);\nSET @var = N'[DF_X]; DROP TABLE [Customers]';")]
+    [InlineData("DECLARE @var nvarchar(max);\nSELECT @var = QUOTENAME(N'DF_X') + N'; DROP TABLE [Customers]';")]
+    [InlineData("DECLARE @var nvarchar(max);\nSELECT @var = QUOTENAME(N'DF_X');\nSET @var += N'; DROP TABLE [Customers]';")]
+    [InlineData("DECLARE @var nvarchar(max);\nSELECT @var = QUOTENAME(N'DF_X');\nEXEC [dbo].[GetName] @var OUTPUT;")]
+    [InlineData("DECLARE @var nvarchar(max);\nSELECT @var = QUOTENAME(N'DF_X');\nUPDATE [T] SET @var = [Name];")]
+    [InlineData("DECLARE @var nvarchar(max);")]
+    [InlineData("DECLARE @var nvarchar(max);\nSELECT @var = QUOTENAME(N'DF_X');\nGO\nDECLARE @var nvarchar(max) = N'[DF_X]; DROP TABLE [Customers]';")]
+    [InlineData("DECLARE @other nvarchar(max);\nSELECT @var = QUOTENAME(N'DF_X');")]
+    [InlineData("DECLARE @var varchar(max);\nSELECT @var = QUOTENAME(N'DF_X');")]
+    [InlineData("DECLARE @var nvarchar(10);\nSELECT @var = QUOTENAME(N'DF_X');")]
+    [InlineData("DECLARE @VAR nvarchar(max);\nSELECT @VAR = QUOTENAME(N'DF_X');")]
+    [InlineData("DECLARE @var nvarchar(max);\nSELECT @var = QUOTENAME(N'DF_X');\nSET @v\u00e1r = N'[DF_X]; DROP TABLE [Customers]';")]
+    public void A_constraint_name_variable_must_only_ever_hold_quotename(string assignments)
+    {
+        var result = Analyzer.Audit($"{assignments}\nEXEC(N'ALTER TABLE [Orders] DROP CONSTRAINT ' + @var + ';');");
+
+        result.IsSafeForZeroDowntime.ShouldBeFalse();
+        result.Findings.ShouldContain(f => f.RuleId == MigrationSafetyAnalyzer.ParseErrorRuleId);
+    }
+
+    [Fact]
+    public void A_parameter_of_dynamic_sql_is_not_a_quoted_name_even_if_set_later()
+    {
+        // Inside the payload @var comes from the caller; the QUOTENAME runs only after the EXEC.
+        const string sql = """
+            EXEC sp_executesql N'EXEC(N''ALTER TABLE [Orders] DROP CONSTRAINT '' + @var + '';'');
+            SET @var = QUOTENAME(N''DF_X'');', N'@var nvarchar(max)', @var = N'[DF_X]; DROP TABLE [Customers]';
+            """;
+
+        Analyzer.Audit(sql).Findings.ShouldContain(f => f.RuleId == MigrationSafetyAnalyzer.ParseErrorRuleId);
+    }
+
+    [Fact]
+    public void A_same_named_variable_in_another_batch_does_not_matter()
+    {
+        const string sql = """
+            DECLARE @var int = 1;
+            GO
+            DECLARE @var nvarchar(max);
+            SELECT @var = QUOTENAME(N'DF_Customers_FullName');
+            IF @var IS NOT NULL EXEC(N'ALTER TABLE [Customers] DROP CONSTRAINT ' + @var + ';');
+            """;
+
+        Analyzer.Audit(sql).Findings.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Calling_a_stored_procedure_is_not_dynamic_sql() =>
         Analyzer.Audit("EXEC [dbo].[RebuildStatistics];").Findings.ShouldBeEmpty();
 
