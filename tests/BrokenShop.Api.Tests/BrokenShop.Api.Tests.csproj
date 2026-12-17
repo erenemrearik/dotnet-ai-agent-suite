@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\samples\BrokenShop.Api\BrokenShop.Api.csproj" />
+    <ProjectReference Include="..\..\src\SqlAnalysis.Core\SqlAnalysis.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\SqlAnalysis.Core.Tests\TestSqlServer.cs" Link="TestSqlServer.cs" />
+  </ItemGroup>
+</Project>

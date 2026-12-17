@@ -1,9 +1,13 @@
 <Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/BrokenShop.Api/BrokenShop.Api.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/EfSqlGuard.Mcp/EfSqlGuard.Mcp.csproj" />
     <Project Path="src/SqlAnalysis.Core/SqlAnalysis.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/BrokenShop.Api.Tests/BrokenShop.Api.Tests.csproj" />
     <Project Path="tests/EfSqlGuard.Mcp.Tests/EfSqlGuard.Mcp.Tests.csproj" />
     <Project Path="tests/SqlAnalysis.Core.Tests/SqlAnalysis.Core.Tests.csproj" />
   </Folder>

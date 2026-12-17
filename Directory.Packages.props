@@ -19,6 +19,12 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
   </ItemGroup>
 
+  <ItemGroup Label="Samples">
+    <!-- EF Core 11 needs .NET 11; the samples stay on the net10.0 line. -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
+  </ItemGroup>
+
   <ItemGroup Label="Roslyn (phase 2)">
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.13.0" />
     <PackageVersion Include="Microsoft.Build.Locator" Version="1.11.2" />
