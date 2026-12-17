@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.svg" width="96" height="96" alt="dotnet-ai-agent-suite logo: code brackets around a connector">
+</p>
+
 # dotnet-ai-agent-suite
 
 Read-only .NET tools that let AI agents analyse SQL Server safely. The goal is to expose them as
