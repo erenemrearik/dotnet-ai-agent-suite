@@ -28,20 +28,25 @@ public sealed record ScriptIndex(string Table, string? Name, IReadOnlyList<strin
 /// <summary>
 /// A parsed migration script plus facts collected once and shared by every rule. Table facts are
 /// positional and conservative: a table only counts as new (and empty) for statements that run
-/// after a <c>CREATE TABLE</c> outside any <c>IF</c>/<c>WHILE</c> (EF Core idempotent scripts
-/// guard every migration, and an applied migration's table already exists) and before anything
-/// writes rows into it.
+/// after its <c>CREATE TABLE</c> and inside every <c>IF</c>/<c>WHILE</c>/<c>TRY</c>/<c>CATCH</c>
+/// block the creation is in (EF Core idempotent scripts guard every migration, and an applied
+/// migration's table already exists), before a <c>DROP TABLE</c> or any <c>EXEC</c> (which may
+/// rename or replace it), and before anything writes rows into it. The name must be written
+/// exactly as in the <c>CREATE TABLE</c>, schema (or its absence) and case included: an unqualified
+/// name follows the caller's default schema, and the database collation may be case-sensitive.
+/// A script with <c>ROLLBACK</c> or <c>GOTO</c> trusts no creation, since either can undo or skip
+/// one (EF Core scripts use neither).
 /// </summary>
 public sealed class MigrationScript
 {
-    private readonly Dictionary<string, TableFacts> _tables;
+    private readonly Dictionary<string, List<TableFacts>> _tables;
     private readonly List<int> _useStatements;
 
     private MigrationScript(TSqlScript script, MigrationAuditOptions options, FactCollector facts)
     {
         Script = script;
         Options = options;
-        _tables = facts.Tables;
+        _tables = facts.HasRollbackOrGoto ? [] : facts.Tables;
         _useStatements = facts.UseStatements;
         IndexesCreatedInScript = facts.Indexes;
     }
@@ -62,24 +67,40 @@ public sealed class MigrationScript
         return new MigrationScript(script, options, collector);
     }
 
-    /// <summary>True when the script unconditionally created <paramref name="table"/> before <paramref name="at"/>.</summary>
+    /// <summary>True when the script certainly created <paramref name="table"/> before <paramref name="at"/> runs.</summary>
     public bool IsCreatedBefore(SchemaObjectName table, TSqlFragment at)
     {
         ArgumentNullException.ThrowIfNull(at);
-        return _tables.TryGetValue(TableName(table), out var facts)
-            && facts.CreatedAt < at.StartOffset
-            && !DatabaseChangedBetween(facts.CreatedAt, at.StartOffset);
+        return CreatedFacts(table, at) is not null;
     }
 
     /// <summary>True when <paramref name="table"/> was created by the script and holds no rows yet at <paramref name="at"/>.</summary>
     public bool IsEmptyAt(SchemaObjectName table, TSqlFragment at)
     {
         ArgumentNullException.ThrowIfNull(at);
-        return _tables.TryGetValue(TableName(table), out var facts)
-            && facts.CreatedAt < at.StartOffset
-            && !DatabaseChangedBetween(facts.CreatedAt, at.StartOffset)
+        return CreatedFacts(table, at) is { } facts
             && (facts.FirstWriteAt is null || facts.FirstWriteAt > at.StartOffset);
     }
+
+    // The latest creation that certainly ran before this statement and that the name, written
+    // exactly as here, still refers to.
+    private TableFacts? CreatedFacts(SchemaObjectName table, TSqlFragment at)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        var offset = at.StartOffset;
+        return _tables.TryGetValue(TableName(table), out var creations)
+            ? creations.LastOrDefault(facts =>
+                facts.CreatedAt < offset
+                && facts.Blocks.All(block => block.Start <= offset && offset < block.End)
+                && (facts.EndedAt is null || facts.EndedAt >= offset)
+                && string.Equals(facts.WrittenQualifiers, Qualifiers(table), StringComparison.Ordinal)
+                && string.Equals(facts.WrittenName, table.BaseIdentifier.Value, StringComparison.Ordinal)
+                && !DatabaseChangedBetween(facts.CreatedAt, offset))
+            : null;
+    }
+
+    private static string Qualifiers(SchemaObjectName name) =>
+        $"{name.ServerIdentifier?.Value}.{name.DatabaseIdentifier?.Value}.{name.SchemaIdentifier?.Value}";
 
     // After USE, an unqualified name may refer to a different database's table.
     private bool DatabaseChangedBetween(int from, int to) => _useStatements.Exists(offset => offset > from && offset < to);
@@ -119,16 +140,41 @@ public sealed class MigrationScript
         return column.MultiPartIdentifier.Identifiers[^1].Value.ToLowerInvariant();
     }
 
-    private sealed class TableFacts(int createdAt)
+    private sealed class TableFacts(int createdAt, SchemaObjectName name, IReadOnlyList<(int Start, int End)> blocks)
     {
         public int CreatedAt { get; } = createdAt;
 
+        /// <summary>Server, database and schema exactly as written in CREATE TABLE (empty parts when left out).</summary>
+        public string WrittenQualifiers { get; } = Qualifiers(name);
+
+        /// <summary>The table name exactly as written in CREATE TABLE.</summary>
+        public string WrittenName { get; } = name.BaseIdentifier.Value;
+
+        /// <summary>The IF/WHILE/TRY/CATCH blocks the CREATE TABLE is in; it only holds inside all of them.</summary>
+        public IReadOnlyList<(int Start, int End)> Blocks { get; } = blocks;
+
         public int? FirstWriteAt { get; set; }
+
+        /// <summary>Where the name may stop meaning this table (DROP TABLE, which still acts on it, EXEC, ...).</summary>
+        public int? EndedAt { get; set; }
     }
 
     private sealed class FactCollector : ExecutionPathVisitor
     {
-        public Dictionary<string, TableFacts> Tables { get; } = new(StringComparer.Ordinal);
+        /// <summary>Every CREATE TABLE per normalised name, in script order.</summary>
+        public Dictionary<string, List<TableFacts>> Tables { get; } = new(StringComparer.Ordinal);
+
+        // Creations whose name may still mean them, by bare table name in any schema (an
+        // unqualified name follows the caller's default schema, which may not be dbo).
+        private readonly Dictionary<string, List<TableFacts>> _live = new(StringComparer.OrdinalIgnoreCase);
+
+        // Whether the statement being visited has CTEs, through which it may write to any table.
+        private bool _statementHasCtes;
+
+        public bool HasRollbackOrGoto { get; private set; }
+
+        public override void Visit(StatementWithCtesAndXmlNamespaces node) =>
+            _statementHasCtes = node?.WithCtesAndXmlNamespaces?.CommonTableExpressions.Count > 0;
 
         public List<ScriptIndex> Indexes { get; } = [];
 
@@ -136,16 +182,34 @@ public sealed class MigrationScript
 
         public override void Visit(UseStatement node) => UseStatements.Add(node.StartOffset);
 
-        // Anything under IF/WHILE may not run (EF idempotent scripts guard each migration with
-        // IF NOT EXISTS (... __EFMigrationsHistory ...)), so CREATE TABLE there proves nothing.
+        public override void Visit(RollbackTransactionStatement node)
+        {
+            base.Visit(node);
+            HasRollbackOrGoto = true;
+        }
+
+        public override void Visit(GoToStatement node) => HasRollbackOrGoto = true;
+
+        // A CREATE TABLE inside IF/WHILE/TRY/CATCH may not run or may fail (EF idempotent scripts
+        // guard each migration with IF NOT EXISTS (... __EFMigrationsHistory ...)), so it only
+        // proves the table is new for statements inside the same blocks.
         public override void Visit(CreateTableStatement node)
         {
             var table = TableName(node.SchemaObjectName);
-            if (!IsConditional)
+            var blocks = EnclosingBlocks.Select(b => (b.StartOffset, b.StartOffset + b.FragmentLength)).ToList();
+            if (!Tables.TryGetValue(table, out var creations))
             {
-                Tables.TryAdd(table, new TableFacts(node.StartOffset));
+                Tables[table] = creations = [];
             }
 
+            var facts = new TableFacts(node.StartOffset, node.SchemaObjectName, blocks);
+            creations.Add(facts);
+            if (!_live.TryGetValue(facts.WrittenName, out var live))
+            {
+                _live[facts.WrittenName] = live = [];
+            }
+
+            live.Add(facts);
             AddDefinitionIndexes(table, node.Definition);
         }
 
@@ -174,13 +238,47 @@ public sealed class MigrationScript
             }
         }
 
-        // EXEC of a procedure or dynamic SQL can write anywhere: stop treating any table as empty.
-        public override void Visit(ExecuteStatement node)
+        // DROP TABLE acts on the created table, but afterwards the name may mean a different one.
+        // Any schema counts: an unqualified CREATE may have used a default schema other than dbo.
+        public override void Visit(DropTableStatement node)
         {
-            foreach (var facts in Tables.Values.Where(f => f.FirstWriteAt is null))
+            ArgumentNullException.ThrowIfNull(node);
+            foreach (var name in node.Objects)
             {
-                facts.FirstWriteAt = node.StartOffset;
+                if (_live.Remove(name.BaseIdentifier.Value, out var creations))
+                {
+                    foreach (var facts in creations)
+                    {
+                        facts.EndedAt ??= node.StartOffset;
+                    }
+                }
             }
+        }
+
+        // EXEC of a procedure or dynamic SQL can write anywhere and rename anything (sp_rename): stop
+        // treating any created table as empty, or as the table its name now refers to.
+        public override void Visit(ExecuteStatement node) => ForgetAll(node.StartOffset);
+
+        // ALTER SCHEMA ... TRANSFER can move another table into a created table's name.
+        public override void Visit(AlterSchemaStatement node) => ForgetAll(node.StartOffset);
+
+        // SWITCH moves rows (a whole partition) between tables, including into a created one.
+        public override void Visit(AlterTableSwitchStatement node) => ForgetAll(node.StartOffset);
+
+        // EXECUTE AS and REVERT change the default schema that unqualified names resolve in.
+        public override void Visit(ExecuteAsStatement node) => ForgetAll(node.StartOffset);
+
+        public override void Visit(RevertStatement node) => ForgetAll(node.StartOffset);
+
+        private void ForgetAll(int offset)
+        {
+            foreach (var facts in _live.Values.SelectMany(list => list))
+            {
+                facts.FirstWriteAt ??= offset;
+                facts.EndedAt ??= offset;
+            }
+
+            _live.Clear();
         }
 
         public override void Visit(DropIndexStatement node)
@@ -230,11 +328,16 @@ public sealed class MigrationScript
             }
         }
 
+        // A write counts for every created table with that name in any schema, and for every
+        // created table when the statement has CTEs (the target may be a CTE over one of them).
         private void RecordWrite(SchemaObjectName? name, int offset)
         {
-            if (name is not null && Tables.TryGetValue(TableName(name), out var facts) && facts.FirstWriteAt is null)
+            var written = _statementHasCtes
+                ? _live.Values.SelectMany(list => list)
+                : name?.BaseIdentifier?.Value is { } table && _live.TryGetValue(table, out var list) ? list : [];
+            foreach (var facts in written)
             {
-                facts.FirstWriteAt = offset;
+                facts.FirstWriteAt ??= offset;
             }
         }
 

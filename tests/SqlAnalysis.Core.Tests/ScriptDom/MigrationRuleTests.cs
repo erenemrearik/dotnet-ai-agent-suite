@@ -228,6 +228,115 @@ public sealed class MigrationRuleTests
         Findings(sql, "ESG006").ShouldBeEmpty();
 
     [Fact]
+    public void Esg006_ignores_dml_on_a_table_the_script_created()
+    {
+        const string sql = """
+            BEGIN TRANSACTION;
+            CREATE TABLE [Settings] ([Key] nvarchar(50) NOT NULL PRIMARY KEY, [Value] nvarchar(200) NULL);
+            INSERT INTO [Settings] ([Key], [Value]) VALUES (N'Theme', N'Light');
+            UPDATE [Settings] SET [Value] = N'Dark';
+            DELETE FROM [Settings] WHERE [Key] = N'Old';
+            COMMIT;
+            """;
+
+        Findings(sql, "ESG006").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("BEGIN TRANSACTION; UPDATE [Settings] SET [Value] = 1; CREATE TABLE [Settings] ([Value] int NULL); COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; IF 1 = 1 CREATE TABLE [Settings] ([Value] int NULL); UPDATE [Settings] SET [Value] = 1; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; CREATE TABLE [Settings] ([Value] int NULL); UPDATE [Archive].[dbo].[Settings] SET [Value] = 1; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; CREATE TABLE [Settings] ([Value] int NULL); USE [Other]; UPDATE [Settings] SET [Value] = 1; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; CREATE TABLE [o] ([Id] int NULL); UPDATE [o] SET [Status] = 1 FROM [dbo].[Orders] AS [o]; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; CREATE TABLE [o] ([Id] int NULL); DELETE [o] FROM [dbo].[Orders] AS [o] WHERE [o].[Status] = 0; COMMIT;")]
+    [InlineData("BEGIN TRY CREATE TABLE [Settings] ([Value] int NULL); END TRY BEGIN CATCH END CATCH; BEGIN TRANSACTION; UPDATE [Settings] SET [Value] = 1; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; CREATE TABLE [o] ([Id] int NULL); WITH [o] AS (SELECT [Id] FROM [dbo].[Orders]) DELETE FROM [o]; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; DROP TABLE [Settings]; CREATE TABLE [Settings] ([Value] int NULL); ROLLBACK; BEGIN TRANSACTION; UPDATE [Settings] SET [Value] = 1; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; SAVE TRANSACTION s1; CREATE TABLE [Settings] ([Value] int NULL); ROLLBACK TRANSACTION s1; UPDATE [Settings] SET [Value] = 1; COMMIT;")]
+    [InlineData("CREATE TABLE [Settings] ([Value] int NULL); BEGIN TRANSACTION; DELETE FROM [dbo].[Settings]; COMMIT;")]
+    [InlineData("CREATE TABLE [Staging] ([Id] int NULL); DROP TABLE [Staging]; EXEC sp_rename N'Orders', N'Staging'; BEGIN TRANSACTION; UPDATE [Staging] SET [Id] = 1; COMMIT;")]
+    [InlineData("CREATE TABLE [Staging] ([Id] int NULL); EXEC sp_rename N'Staging', N'Old'; EXEC sp_rename N'Orders', N'Staging'; BEGIN TRANSACTION; UPDATE [Staging] SET [Id] = 1; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; SAVE TRANSACTION s; DROP TABLE [T]; CREATE TABLE [T] ([Id] int NULL); SAVE TRANSACTION S; ROLLBACK TRANSACTION s; UPDATE [T] SET [Id] = 1; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; SAVE TRANSACTION s; DROP TABLE [T]; CREATE TABLE [T] ([Id] int NULL); IF 1 = 0 SAVE TRANSACTION s; ROLLBACK TRANSACTION s; UPDATE [T] SET [Id] = 1; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; IF 1 = 1 BEGIN GOTO existing; CREATE TABLE [T] ([Id] int NULL); existing: DELETE FROM [T]; END; COMMIT;")]
+    [InlineData("CREATE TABLE [dbo].[orders] ([Id] int NULL); BEGIN TRANSACTION; DELETE FROM [dbo].[Orders]; COMMIT;")]
+    [InlineData("CREATE TABLE [Sales].[dbo].[Orders] ([Id] int NULL); BEGIN TRANSACTION; DELETE FROM [sales].[dbo].[Orders]; COMMIT;")]
+    [InlineData("CREATE TABLE [T] ([Id] int NULL); DROP TABLE [sales].[T]; BEGIN TRANSACTION; DELETE FROM [T]; COMMIT;")]
+    [InlineData("CREATE TABLE [Settings] ([Id] int NULL); EXECUTE AS USER = N'tenant'; BEGIN TRANSACTION; UPDATE [Settings] SET [Id] = 1; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; CREATE TABLE [staging].[Orders] ([Id] int NULL); ALTER SCHEMA [archive] TRANSFER [staging].[Orders]; ALTER SCHEMA [staging] TRANSFER [dbo].[Orders]; DELETE FROM [staging].[Orders]; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; DROP TABLE [T]; CREATE TABLE [T] ([Id] int NULL); IF 1 = 0 BEGIN COMMIT; BEGIN TRANSACTION; END; ROLLBACK; BEGIN TRANSACTION; DELETE FROM [T]; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; INSERT INTO [Archive] ([Id]) SELECT [d].[Id] FROM (DELETE FROM [Orders] OUTPUT [deleted].[Id]) AS [d]; COMMIT;")]
+    public void Esg006_still_flags_tables_the_script_did_not_create_first(string sql) =>
+        Findings(sql, "ESG006").ShouldHaveSingleItem();
+
+    [Theory]
+    [InlineData("BEGIN TRY CREATE TABLE [Scratch] ([Id] int NULL); END TRY BEGIN CATCH END CATCH; DROP TABLE [Scratch];")]
+    [InlineData("BEGIN TRY SELECT 1; END TRY BEGIN CATCH CREATE TABLE [Scratch] ([Id] int NULL); END CATCH; DROP TABLE [Scratch];")]
+    public void A_table_created_inside_try_or_catch_is_not_trusted_after_it(string sql) =>
+        Findings(sql, "ESG002").ShouldHaveSingleItem();
+
+    [Theory]
+    [InlineData("BEGIN TRY CREATE TABLE [Scratch] ([Id] int NULL); DROP TABLE [Scratch]; END TRY BEGIN CATCH THROW; END CATCH;")]
+    [InlineData("IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory]) BEGIN CREATE TABLE [Scratch] ([Id] int NULL); DROP TABLE [Scratch]; END;")]
+    [InlineData("IF 1 = 0 BEGIN CREATE TABLE [Scratch] ([Id] int NULL); END; CREATE TABLE [Scratch] ([Id] int NULL); DROP TABLE [Scratch];")]
+    [InlineData("CREATE TABLE [Scratch] ([Id] int NULL); DROP TABLE [Scratch]; CREATE TABLE [Scratch] ([Id] int NULL); DROP TABLE [Scratch];")]
+    public void A_table_the_script_certainly_created_can_be_dropped(string sql) =>
+        Findings(sql, "ESG002").ShouldBeEmpty();
+
+    [Theory]
+    [InlineData("BEGIN TRANSACTION; CREATE TABLE [Scratch] ([Id] int NULL); ROLLBACK; DROP TABLE [Scratch];")]
+    [InlineData("CREATE TABLE [Scratch] ([Id] int NULL); DROP TABLE [dbo].[Scratch];")]
+    [InlineData("CREATE TABLE [dbo].[Scratch] ([Id] int NULL); DROP TABLE [Scratch];")]
+    [InlineData("CREATE TABLE [Scratch] ([Id] int NULL); DROP TABLE [Scratch]; DROP TABLE [Scratch];")]
+    [InlineData("CREATE TABLE [Scratch] ([Id] int NULL); DROP TABLE [scratch];")]
+    // Any ROLLBACK may undo a creation; such scripts trust none (EF Core scripts never roll back).
+    [InlineData("CREATE TABLE [Scratch] ([Id] int NULL); BEGIN TRANSACTION; SELECT 1; ROLLBACK; DROP TABLE [Scratch];")]
+    [InlineData("BEGIN TRANSACTION; CREATE TABLE [Scratch] ([Id] int NULL); SAVE TRANSACTION s1; SELECT 1; ROLLBACK TRANSACTION s1; DROP TABLE [Scratch]; COMMIT;")]
+    [InlineData("BEGIN TRANSACTION; CREATE TABLE [Scratch] ([Id] int NULL); DROP TABLE [Scratch]; ROLLBACK;")]
+    public void A_rolled_back_or_differently_written_table_is_not_trusted(string sql) =>
+        Findings(sql, "ESG002").ShouldHaveSingleItem();
+
+    [Fact]
+    public void A_rollback_in_catch_does_not_hide_the_index_created_in_try()
+    {
+        const string sql = """
+            BEGIN TRY
+                BEGIN TRANSACTION;
+                CREATE INDEX [IX_Orders_WarehouseId] ON [Orders] ([WarehouseId]) WITH (ONLINE = ON);
+                ALTER TABLE [Orders] ADD CONSTRAINT [FK_Orders_Warehouses] FOREIGN KEY ([WarehouseId]) REFERENCES [Warehouses] ([Id]);
+                COMMIT;
+            END TRY
+            BEGIN CATCH
+                ROLLBACK;
+                THROW;
+            END CATCH;
+            """;
+
+        Findings(sql, "ESG005").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void An_index_created_before_the_transaction_survives_its_rollback()
+    {
+        const string sql = """
+            CREATE INDEX [IX_Orders_WarehouseId] ON [Orders] ([WarehouseId]) WITH (ONLINE = ON);
+            BEGIN TRANSACTION;
+            SELECT 1;
+            ROLLBACK;
+            ALTER TABLE [Orders] ADD CONSTRAINT [FK_Orders_Warehouses] FOREIGN KEY ([WarehouseId]) REFERENCES [Warehouses] ([Id]);
+            """;
+
+        Findings(sql, "ESG005").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("IF 1 = 1 BEGIN CREATE TABLE [sales].[T] ([Id] int NULL); INSERT INTO [T] VALUES (1); ALTER TABLE [sales].[T] ADD [Required] int NOT NULL; END;")]
+    [InlineData("CREATE TABLE [T] ([Id] int NULL); ALTER TABLE [Old] SWITCH TO [T]; ALTER TABLE [T] ADD [Required] int NOT NULL;")]
+    [InlineData("IF 1 = 1 BEGIN CREATE TABLE [T] ([Id] int NULL); WITH [c] AS (SELECT [Id] FROM [T]) INSERT INTO [c] VALUES (1); ALTER TABLE [T] ADD [Required] int NOT NULL; END;")]
+    public void A_created_table_written_through_another_name_or_switch_is_not_empty(string sql) =>
+        Findings(sql, "ESG001").ShouldHaveSingleItem();
+
+    [Fact]
     public void Esg006_assumes_transaction_when_configured()
     {
         var options = new MigrationAuditOptions { AssumeImplicitTransaction = true };

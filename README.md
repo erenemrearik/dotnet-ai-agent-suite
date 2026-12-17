@@ -37,7 +37,7 @@ alternative.
 | `ESG003` | `ALTER COLUMN` with a data type (the previous type is not compared) | High for `char`/`varchar`/`text` targets, otherwise Medium |
 | `ESG004` | Index created without `ONLINE = ON` | Medium |
 | `ESG005` | Foreign key without a supporting index in the same script | Medium |
-| `ESG006` | Unbatched `UPDATE`/`DELETE` inside a transaction | Medium |
+| `ESG006` | Unbatched `UPDATE`/`DELETE` inside a transaction (tables the script created first are exempt) | Medium |
 
 `ESG000` is reported when the script cannot be parsed or dynamic SQL cannot be analysed.
 

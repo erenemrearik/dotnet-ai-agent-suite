@@ -9,8 +9,9 @@ namespace SqlAnalysis.Core.ScriptDom;
 /// <item>Transaction depth across <c>BEGIN</c>/<c>COMMIT</c>/<c>ROLLBACK</c>, keeping savepoints.</item>
 /// <item>Only one <c>IF</c>/<c>ELSE</c> branch runs and a <c>WHILE</c> body may run zero times, so
 /// after them the deepest possible transaction state is kept.</item>
-/// <item><see cref="Scope"/>: the branches/loop bodies enclosing the current statement, so facts
-/// established inside a branch are only trusted inside that same branch.</item>
+/// <item><see cref="Scope"/>: the branches, loop bodies and <c>TRY</c>/<c>CATCH</c> blocks enclosing
+/// the current statement, so facts established inside one are only trusted inside it. A
+/// <c>TRY</c> block may stop at any statement and its <c>CATCH</c> block may not run at all.</item>
 /// </list>
 /// </summary>
 public abstract class ExecutionPathVisitor : MigrationScriptVisitor
@@ -18,6 +19,7 @@ public abstract class ExecutionPathVisitor : MigrationScriptVisitor
     private readonly int _baseDepth;
     private readonly HashSet<string> _savepoints = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<int> _scope = [];
+    private readonly List<TSqlFragment> _blocks = [];
 
     protected ExecutionPathVisitor(int initialTransactionDepth = 0)
     {
@@ -29,10 +31,13 @@ public abstract class ExecutionPathVisitor : MigrationScriptVisitor
 
     protected bool InTransaction => TransactionDepth > 0;
 
-    /// <summary>Start offsets of the enclosing IF/ELSE branches and WHILE bodies, outermost first.</summary>
+    /// <summary>Start offsets of the enclosing IF/ELSE branches, WHILE bodies and TRY/CATCH blocks, outermost first.</summary>
     protected IReadOnlyList<int> Scope => _scope;
 
-    /// <summary>True when the current statement may not run (it is inside an IF or WHILE).</summary>
+    /// <summary>The enclosing blocks themselves, outermost first, for facts that must stay inside them.</summary>
+    protected IReadOnlyList<TSqlFragment> EnclosingBlocks => _blocks;
+
+    /// <summary>True when the current statement may not run (it is inside an IF, WHILE, TRY or CATCH).</summary>
     protected bool IsConditional => _scope.Count > 0;
 
     /// <summary>True when something established in <paramref name="scope"/> also holds at the current statement.</summary>
@@ -67,6 +72,15 @@ public abstract class ExecutionPathVisitor : MigrationScriptVisitor
         TransactionDepth = Math.Max(before, TransactionDepth);
     }
 
+    // Transaction depth is followed through TRY then CATCH in order, as before; only the scope
+    // changes, so nothing created inside either block is trusted after it.
+    public override void ExplicitVisit(TryCatchStatement node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        VisitBranch(node.TryStatements);
+        VisitBranch(node.CatchStatements);
+    }
+
     public override void Visit(BeginTransactionStatement node) => TransactionDepth++;
 
     public override void Visit(CommitTransactionStatement node) => TransactionDepth = Math.Max(_baseDepth, TransactionDepth - 1);
@@ -91,10 +105,17 @@ public abstract class ExecutionPathVisitor : MigrationScriptVisitor
         }
     }
 
-    private void VisitBranch(TSqlStatement statement)
+    private void VisitBranch(TSqlFragment? statement)
     {
+        if (statement is null)
+        {
+            return;
+        }
+
         _scope.Add(statement.StartOffset);
+        _blocks.Add(statement);
         statement.Accept(this);
+        _blocks.RemoveAt(_blocks.Count - 1);
         _scope.RemoveAt(_scope.Count - 1);
     }
 
