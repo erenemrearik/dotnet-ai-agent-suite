@@ -25,6 +25,19 @@ dotnet test
   the check.
 - Tests use xUnit v3 on Microsoft Testing Platform. Migration script fixtures live in
   `tests/SqlAnalysis.Core.Tests/TestData/`.
+- Tests that need SQL Server use the server in the `SQLANALYSIS_TEST_SQLSERVER` connection
+  string, or LocalDB on Windows, and are skipped when neither is there. A server set in the
+  variable must be reachable, or those tests fail. CI runs them against a SQL Server 2025
+  container. To do the same locally:
+
+  ```bash
+  docker run -d --name sqlanalysis-test -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<password>' \
+    -p 1433:1433 mcr.microsoft.com/mssql/server:2025-latest
+  export SQLANALYSIS_TEST_SQLSERVER='Server=localhost,1433;User ID=sa;Password=<password>;TrustServerCertificate=true'
+  dotnet test
+  ```
+
+  Memory-optimized table tests need a full SQL Server; LocalDB skips them.
 
 ## Reporting a wrong result
 
