@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Description>Scores EfSqlGuard's migration audit and plan summary against hand-labelled cases.</Description>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- A console tool: there is no synchronization context to return to. -->
+    <NoWarn>$(NoWarn);CA2007</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SqlAnalysis.Core\SqlAnalysis.Core.csproj" />
+    <ProjectReference Include="..\..\samples\BrokenShop.Api\BrokenShop.Api.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\tests\SqlAnalysis.Core.Tests\TestSqlServer.cs" Link="TestSqlServer.cs" />
+  </ItemGroup>
+</Project>

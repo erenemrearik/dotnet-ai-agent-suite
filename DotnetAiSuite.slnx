@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/evals/">
+    <Project Path="evals/EfSqlGuard.Evals/EfSqlGuard.Evals.csproj" />
+  </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/BrokenShop.Api/BrokenShop.Api.csproj" />
   </Folder>
