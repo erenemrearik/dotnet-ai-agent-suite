@@ -159,7 +159,11 @@ public sealed class SchemaInspector : ISchemaInspector
             SELECT tg.object_id, tg.schema_name, tg.table_name,
                 ISNULL((SELECT SUM(p.rows) FROM sys.partitions AS p
                         WHERE p.object_id = tg.object_id AND p.index_id IN (0, 1)), 0) AS row_count,
+                -- Memory-optimized tables list a HEAP row (index_id 0) too, but they have no RID
+                -- lookups and cannot take a clustered rowstore index, so they are not reported as heaps.
                 CASE WHEN EXISTS (SELECT 1 FROM sys.indexes AS h WHERE h.object_id = tg.object_id AND h.index_id = 0)
+                          AND NOT EXISTS (SELECT 1 FROM sys.tables AS t
+                                          WHERE t.object_id = tg.object_id AND t.is_memory_optimized = 1)
                     THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS is_heap
             FROM targets AS tg
             ORDER BY tg.ordinal, tg.schema_name, tg.table_name;

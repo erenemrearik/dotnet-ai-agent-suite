@@ -13,7 +13,8 @@ public sealed record SchemaSummary(
 /// <summary>
 /// One table. <c>Name</c> is a quoted two-part name such as <c>[dbo].[Orders]</c>.
 /// <c>ApproximateRowCount</c> comes from <c>sys.partitions</c> and can lag behind the table.
-/// <c>IsHeap</c> is true when the table has no clustered index.
+/// <c>IsHeap</c> is true when a disk-based table has no clustered index; memory-optimized
+/// tables are never reported as heaps.
 /// </summary>
 public sealed record TableSummary(
     string Name,
