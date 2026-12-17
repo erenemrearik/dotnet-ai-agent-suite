@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>SqlAnalysis.Core</RootNamespace>
+    <Description>Shared SQL Server analysis core: ScriptDom migration safety rules and SHOWPLAN_XML summaries.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.SqlServer.TransactSql.ScriptDom" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SqlAnalysis.Core.Tests" />
+  </ItemGroup>
+</Project>
