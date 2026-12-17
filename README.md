@@ -48,9 +48,31 @@ it analyses constant dynamic SQL (`EXEC`, `sp_executesql`) up to three levels de
 The analyzer only sees the script. It does not connect to a database, so it cannot know about
 indexes or data that already exist there.
 
+### Execution plan summaries
+
+`ShowPlanXmlFetcher` asks SQL Server for a query's estimated plan with `SET SHOWPLAN_XML ON`, so
+the query is compiled but not run. `ShowPlanSummarizer` turns the plan XML into a short list of
+findings and missing-index suggestions.
+
+```csharp
+using SqlAnalysis.Core.ExecutionPlan;
+
+var plan = await new ShowPlanXmlFetcher(connectionString).FetchAsync(sql);
+var summary = new ShowPlanSummarizer().Summarize(plan);
+```
+
+The summarizer reports scans that filter rows, key and RID lookups, implicit conversions, joins
+without a predicate and columns without statistics. Severity grows with the estimated rows.
+
+The fetcher only accepts one batch of `SELECT` and `DECLARE` statements, which is the form EF
+Core's `ToQueryString()` produces. It rejects `EXEC`, including `sp_executesql`, because SQL Server
+returns no plan for it under SHOWPLAN. Linked servers and `OPENROWSET` are rejected too. Connect
+with a login that has only `db_datareader` and `SHOWPLAN`: `ApplicationIntent=ReadOnly` routes
+the connection but does not make it read-only.
+
 ## Planned
 
-A `SHOWPLAN_XML` execution plan summarizer, followed by an MCP server.
+An MCP server that exposes the migration audit and the plan summary to AI agents.
 
 ## Requirements
 
