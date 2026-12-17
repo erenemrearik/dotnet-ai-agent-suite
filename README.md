@@ -59,3 +59,11 @@ A `SHOWPLAN_XML` execution plan summarizer, followed by an MCP server.
 dotnet build
 dotnet test
 ```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
