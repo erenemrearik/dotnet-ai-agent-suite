@@ -50,7 +50,7 @@ A `SHOWPLAN_XML` execution plan summarizer, followed by an MCP server.
 
 ## Requirements
 
-- .NET 10 SDK. `global.json` pins `10.0.102` and rolls forward to the latest feature band.
+- .NET 10 SDK, or a newer SDK plus the .NET 10 runtime. The projects target `net10.0`.
 - Tests use xUnit v3 on Microsoft Testing Platform.
 
 ## Build and test
