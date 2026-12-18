@@ -17,7 +17,7 @@ output into the GIF above.
 
 ## Status
 
-Early stage, work in progress. APIs may change.
+Early stage, work in progress. APIs may change. [CHANGELOG.md](CHANGELOG.md) lists the releases.
 
 ## Accuracy
 

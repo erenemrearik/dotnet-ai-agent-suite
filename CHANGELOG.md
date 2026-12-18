@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to this project are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0, minor versions may break
+the API.
+
+## [Unreleased]
+
+## [0.1.0-preview.1] - 2026-12-18
+
+The first preview of EF SQL Guard, a read-only MCP server that lets AI agents check EF Core
+migrations and queries against SQL Server.
+
+### Added
+
+- Migration safety analyzer (`SqlAnalysis.Core`), built on ScriptDom, with six rules:
+  - `ESG001`: a `NOT NULL` column added without a default;
+  - `ESG002`: a dropped column or table;
+  - `ESG003`: `ALTER COLUMN` with a data type;
+  - `ESG004`: an index built without `ONLINE = ON`;
+  - `ESG005`: a foreign key without a supporting index;
+  - `ESG006`: an unbatched `UPDATE` or `DELETE` inside a transaction.
+
+  The analyzer follows execution paths, transaction depth and `IF`/`ELSE` branches, and analyses
+  constant dynamic SQL. It recognises the dynamic default-constraint drop that EF Core emits.
+- Execution plan summaries. The estimated plan comes from `SET SHOWPLAN_XML ON`, so the query is
+  compiled but never run. The summary lists:
+  - scans that filter rows;
+  - key and RID lookups;
+  - implicit conversions;
+  - joins without a predicate;
+  - columns without statistics;
+  - missing-index suggestions.
+- Catalog reader for approximate row counts, indexes and foreign keys, including whether each
+  foreign key has a supporting index.
+- `EfSqlGuard.Mcp`, a local STDIO MCP server with three read-only tools:
+  - `audit_ef_migration`, which needs no database;
+  - `analyze_ef_query`;
+  - `inspect_schema_safe`.
+- Packaging as a .NET tool with `.mcp/server.json` for NuGet and the official MCP Registry.
+- `BrokenShop.Api`, a sample EF Core app with deliberate mistakes: a risky release migration,
+  scans, a key lookup, a missing index and an N+1 loop.
+- 48 hand-labelled eval cases, run by CI against SQL Server 2025 on every push:
+  - migration audit: 32 of 36 exactly right, no misses, 4 known false alarms;
+  - plan summary: 11 of 12 exactly right, 1 miss.
+- A terminal demo (`demo/Demo.cs`) that calls the MCP server on the sample like an agent would.
+  On the sample's two queries, the agent reads about 820 characters of plan summary instead of
+  about 14,000 characters of plan XML.
+
+### Known limitations
+
+- `ESG003` also flags metadata-only changes, such as widening `nvarchar` or dropping `NOT NULL`.
+- `ESG005` cannot see indexes that already exist in the database.
+- On Standard and Express editions, adding a `NOT NULL` column with a default rewrites every row.
+  The audit does not report this yet.
+- A query plan shows one query at a time, so N+1 loops have to be found in the C# code.
+
+[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.1...HEAD
+[0.1.0-preview.1]: https://github.com/erenemrearik/dotnet-ai-agent-suite/releases/tag/v0.1.0-preview.1
