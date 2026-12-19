@@ -116,21 +116,17 @@ names are sent as query parameters. Names that point to another database or serv
 Results are JSON text, and severities are names such as `"High"`. The tools declare no output
 schema, which keeps the tool list small. A rejected input returns a tool error that explains why.
 
-The package is not published yet, so build the server from a clone:
-
-```
-dotnet build src/EfSqlGuard.Mcp -c Release
-```
-
-Then point the MCP client at the built DLL. Start the DLL itself, not `dotnet run`: build output
-on stdout would corrupt the protocol. Most MCP clients accept this configuration:
+The server is published as [EfSqlGuard.Mcp on NuGet](https://www.nuget.org/packages/EfSqlGuard.Mcp)
+and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.erenemrearik/ef-sql-guard)
+as `io.github.erenemrearik/ef-sql-guard`. `dnx` comes with the .NET 10 SDK and runs it without a
+separate install. Most MCP clients accept this configuration:
 
 ```json
 {
   "mcpServers": {
     "ef-sql-guard": {
-      "command": "dotnet",
-      "args": ["/path/to/dotnet-ai-agent-suite/src/EfSqlGuard.Mcp/bin/Release/net10.0/EfSqlGuard.Mcp.dll"],
+      "command": "dnx",
+      "args": ["EfSqlGuard.Mcp@0.1.0-preview.1", "--yes"],
       "env": {
         "EF_SQL_GUARD_CONNECTION": "Server=...;Database=...;User Id=plan_reader;Password=..."
       }
@@ -138,6 +134,11 @@ on stdout would corrupt the protocol. Most MCP clients accept this configuration
   }
 }
 ```
+
+To run the server from a clone instead, build it with `dotnet build src/EfSqlGuard.Mcp -c Release`
+and use `"command": "dotnet"` with the path to
+`src/EfSqlGuard.Mcp/bin/Release/net10.0/EfSqlGuard.Mcp.dll` as the only argument. Start the DLL
+itself, not `dotnet run`: build output on stdout would corrupt the protocol.
 
 `EF_SQL_GUARD_CONNECTION` is optional. Without it, `audit_ef_migration` still works, and the two
 database tools return an error that explains how to configure a connection. Use a login that
