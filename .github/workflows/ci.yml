@@ -37,6 +37,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # The commit hooks keep local-only files and foreign identities out of history.
+      - name: Git hooks
+        run: sh tests/githooks/run.sh
+
       - run: dotnet build --configuration Release
 
       - name: Wait for SQL Server

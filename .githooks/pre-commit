@@ -1,0 +1,67 @@
+#!/bin/sh
+# Stops a commit that adds or changes a path matched by this clone's .git/info/exclude, the place
+# for files that stay on one machine. Only that file's patterns count, so a .gitignore rule cannot
+# hide a match. With `git config hooks.requireEmailSuffix <suffix>` set, it also stops a commit
+# whose author or committer email does not end with that suffix.
+status=0
+
+fail_closed() {
+  echo "pre-commit: $1; stopping the commit to be safe." >&2
+  exit 1
+}
+
+exclude_file=$(git rev-parse --path-format=absolute --git-path info/exclude) ||
+  fail_closed "could not find .git/info/exclude"
+# Git skips an unreadable ignore file with a warning, which would match nothing.
+if [ -e "$exclude_file" ] && ! [ -r "$exclude_file" ]; then
+  fail_closed "cannot read .git/info/exclude"
+fi
+if [ -f "$exclude_file" ]; then
+  staged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=d) ||
+    fail_closed "could not list the staged paths"
+  if [ -n "$staged" ]; then
+    # Git quotes names with control characters; such a name cannot be matched reliably.
+    if printf '%s\n' "$staged" | grep -q '^"'; then
+      fail_closed "a staged path has characters this hook cannot check"
+    fi
+    # An empty repository whose only ignore source is .git/info/exclude.
+    scratch=$(mktemp -d) || fail_closed "could not create a temporary folder"
+    trap 'rm -rf "$scratch"' EXIT
+    # Git sets GIT_DIR, GIT_INDEX_FILE and similar variables for hooks; without them git cannot
+    # reach this repository.
+    local_vars=$(git rev-parse --local-env-vars) || fail_closed "could not list Git's local variables"
+    scratch_git() { (unset $local_vars; git "$@"); }
+    scratch_git init -q --template= "$scratch/match" || fail_closed "could not create a temporary repository"
+    # Match case as this repository does, not as the temporary folder's filesystem would.
+    ignore_case=$(git config --type=bool --get core.ignoreCase) || ignore_case=false
+    # ./ keeps a leading colon literal; check-ignore would read it as pathspec magic. Each step is
+    # checked on its own, so a failed sed cannot hand check-ignore a short list.
+    prefixed=$(printf '%s\n' "$staged" | LC_ALL=C sed 's|^|./|') ||
+      fail_closed "could not prepare the staged paths"
+    local_only=$(printf '%s\n' "$prefixed" |
+      scratch_git -C "$scratch/match" -c core.excludesFile="$exclude_file" -c core.ignoreCase="$ignore_case" \
+        check-ignore --no-index --stdin)
+    case $? in
+      0) echo "pre-commit: these paths are listed in .git/info/exclude and stay local:" >&2
+         printf '%s\n' "$local_only" | sed 's|^\./||; s/^/  /' >&2
+         echo "  Unstage them with: git restore --staged <path>" >&2
+         status=1 ;;
+      1) ;;
+      *) fail_closed "could not check the staged paths against .git/info/exclude" ;;
+    esac
+  fi
+fi
+
+suffix=$(git config --get hooks.requireEmailSuffix)
+if [ -n "$suffix" ]; then
+  for ident in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+    email=$(git var "$ident" | sed -n 's/.*<\(.*\)>.*/\1/p')
+    case "$email" in
+      *"$suffix") ;;
+      *) echo "pre-commit: the $ident email does not end with $suffix (hooks.requireEmailSuffix)." >&2
+         status=1 ;;
+    esac
+  done
+fi
+
+exit $status

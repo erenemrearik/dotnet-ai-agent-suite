@@ -62,7 +62,11 @@ Remove table names, data and connection strings you don't want to make public fi
 - [Conventional Commits](https://www.conventionalcommits.org): `feat:`, `fix:`, `docs:`,
   `test:` and so on, imperative mood, subject at most 72 characters, a short body saying why.
 - One logical change per commit.
-- The hooks in `.githooks/` check the format and reject AI attribution trailers.
+- The hooks in `.githooks/` check the format, reject AI attribution trailers, and refuse paths
+  you list in your own `.git/info/exclude`. Two optional local settings add checks:
+  `git config --add hooks.denyPushRef '<glob>'` refuses matching refs on push, and
+  `git config hooks.requireEmailSuffix '<suffix>'` refuses other commit emails. A change to the
+  hooks needs a case in `tests/githooks/run.sh`; run it with `sh tests/githooks/run.sh`.
 
 Small pull requests get reviewed faster. For a larger change, open an issue first so we can
 agree on the approach.

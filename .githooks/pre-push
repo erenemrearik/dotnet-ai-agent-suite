@@ -1,30 +1,164 @@
 #!/bin/sh
-# Blocks a push if any outgoing commit carries AI attribution in its message, author or committer.
+# Blocks a push if an outgoing commit or annotated tag carries AI attribution, if an outgoing
+# commit adds or changes a path matched by this clone's .git/info/exclude, or if the pushed object
+# is not a commit (or a chain of annotated tags ending in one). Two optional local settings:
+#   git config --add hooks.denyPushRef '<glob>'      refuses pushing refs that match, e.g.
+#                                                    'refs/heads/wip/*' (deleting them stays possible)
+#   git config hooks.requireEmailSuffix '<suffix>'   refuses author, committer or tagger emails
+#                                                    that do not end with it
+
+# Check the objects that are really sent, not local replacements of them.
+GIT_NO_REPLACE_OBJECTS=1
+export GIT_NO_REPLACE_OBJECTS
+
 banned_message='co-authored-by:.*(claude|anthropic)|generated with \[?claude|🤖'
-banned_identity='claude|anthropic|noreply@anthropic'
+banned_identity='claude|anthropic'
+deny_refs=$(git config --get-all hooks.denyPushRef)
+suffix=$(git config --get hooks.requireEmailSuffix)
 status=0
+
+fail_closed() {
+  echo "pre-push: $1; stopping the push to be safe." >&2
+  exit 1
+}
 
 # Works for SHA-1 and SHA-256 repos: an all-zero id means "no commit".
 is_zero() { case "$1" in *[!0]*) return 1 ;; *) return 0 ;; esac; }
 
+has_suffix() { case "$1" in *"$suffix") return 0 ;; *) return 1 ;; esac; }
+
+# Absolute, because it is read from inside the temporary repository below.
+exclude_file=$(git rev-parse --path-format=absolute --git-path info/exclude) ||
+  fail_closed "could not find .git/info/exclude"
+# Git skips an unreadable ignore file with a warning, which would match nothing.
+if [ -e "$exclude_file" ] && ! [ -r "$exclude_file" ]; then
+  fail_closed "cannot read .git/info/exclude"
+fi
+scratch=$(mktemp -d) || fail_closed "could not create a temporary folder"
+trap 'rm -rf "$scratch"' EXIT
+# An empty repository whose only ignore source is .git/info/exclude, so that no .gitignore rule
+# can hide a match.
+# Git sets GIT_DIR and similar variables for hooks; without them git cannot reach this repository.
+local_vars=$(git rev-parse --local-env-vars) || fail_closed "could not list Git's local variables"
+scratch_git() { (unset $local_vars; git "$@"); }
+scratch_git init -q --template= "$scratch/match" || fail_closed "could not create a temporary repository"
+# Match case as this repository does, not as the temporary folder's filesystem would.
+ignore_case=$(git config --type=bool --get core.ignoreCase) || ignore_case=false
+
 while read -r local_ref local_sha remote_ref remote_sha; do
   is_zero "$local_sha" && continue
+
+  # A new ref gets its whole history checked: remote-tracking refs may be stale or belong to a
+  # different repository than the one being pushed to.
   if is_zero "$remote_sha"; then
-    range="$local_sha --not --remotes=$1"
+    set -- "$local_sha"
   else
-    range="$remote_sha..$local_sha"
+    set -- "$remote_sha..$local_sha"
   fi
-  if ! shas=$(git rev-list $range); then
-    echo "pre-push: could not list outgoing commits; stopping the push to be safe." >&2
-    exit 1
+  git rev-list --quiet "$@" 2> /dev/null || fail_closed "could not list the outgoing commits of $local_ref"
+
+  attributed=$(git log --no-show-signature --format='  %h %s' -i -E --grep="$banned_message" "$@") ||
+    fail_closed "could not read the outgoing commit messages"
+  # One identity per line, after the hash and a space: a name may hold any character but a
+  # newline, so nothing after the hash is split.
+  people=$(git log --no-show-signature --format='%h %an <%ae>%n%h %cn <%ce>' "$@") ||
+    fail_closed "could not read the outgoing commit identities"
+  identities=$(printf '%s\n' "$people" |
+    awk -v re="$banned_identity" 'tolower(substr($0, index($0, " ") + 1)) ~ re { print "  " $0 }') ||
+    fail_closed "could not check the outgoing commit identities"
+  if [ -n "$attributed$identities" ]; then
+    echo "pre-push: these outgoing commits carry AI attribution:" >&2
+    printf '%s\n' "$attributed" "$identities" | sed '/^$/d' >&2
+    status=1
   fi
-  for sha in $shas; do
-    if git log -1 --format='%B' "$sha" | grep -qiE "$banned_message" ||
-       git log -1 --format='%an%n%ae%n%cn%n%ce' "$sha" | grep -qiE "$banned_identity"; then
-      echo "pre-push: $(git log -1 --format='%h %s' "$sha") carries AI attribution." >&2
+
+  if [ -n "$suffix" ]; then
+    # The email is what follows the hash and a space, so an empty email fails too.
+    emails=$(git log --no-show-signature --format='%h %ae%n%h %ce' "$@") ||
+      fail_closed "could not read the outgoing commit emails"
+    outside=$(printf '%s\n' "$emails" | awk -v s="$suffix" '
+      function ok(e) { return length(e) >= length(s) && substr(e, length(e) - length(s) + 1) == s }
+      NF > 0 && !ok(substr($0, index($0, " ") + 1)) { print "  " $0 }') ||
+      fail_closed "could not check the outgoing commit emails"
+    if [ -n "$outside" ]; then
+      echo "pre-push: these outgoing commits have an email outside $suffix:" >&2
+      printf '%s\n' "$outside" >&2
       status=1
     fi
+  fi
+
+  if [ -f "$exclude_file" ]; then
+    # Paths each outgoing commit adds or changes (deletions are fine), merges against every parent.
+    # --root: a root commit's paths count even with log.showRoot=false.
+    changed=$(git -c core.quotePath=false log --no-show-signature --root --format= --name-only --diff-filter=d -m "$@") ||
+      fail_closed "could not list the paths of the outgoing commits"
+    # Byte order, so the locale cannot fold two different names into one.
+    # Each step is checked on its own: without pipefail only the last command's status counts.
+    paths=$(printf '%s\n' "$changed" | LC_ALL=C sort -u) ||
+      fail_closed "could not sort the outgoing paths"
+    paths=$(printf '%s\n' "$paths" | LC_ALL=C sed '/^$/d') ||
+      fail_closed "could not prepare the outgoing paths"
+    # Git quotes names with control characters; such a name cannot be matched reliably.
+    if printf '%s\n' "$paths" | grep -q '^"'; then
+      fail_closed "an outgoing path has characters this hook cannot check"
+    fi
+    if [ -z "$paths" ]; then
+      local_only=; result=1  # only deletions
+    else
+      # ./ keeps a leading colon literal; check-ignore would read it as pathspec magic.
+      prefixed=$(printf '%s\n' "$paths" | LC_ALL=C sed 's|^|./|') ||
+        fail_closed "could not prepare the outgoing paths"
+      local_only=$(printf '%s\n' "$prefixed" |
+        scratch_git -C "$scratch/match" -c core.excludesFile="$exclude_file" -c core.ignoreCase="$ignore_case" \
+          check-ignore --no-index --stdin)
+      result=$?
+      local_only=$(printf '%s\n' "$local_only" | sed 's|^\./||')
+    fi
+    case $result in
+      0) echo "pre-push: outgoing commits add or change paths listed in .git/info/exclude:" >&2
+         printf '%s\n' "$local_only" | sed 's/^/  /' >&2
+         status=1 ;;
+      1) ;;
+      *) fail_closed "could not check the outgoing paths against .git/info/exclude" ;;
+    esac
+  fi
+
+  # Whatever the ref names say (a push can be `<object id>:refs/tags/x`), the pushed object must be
+  # a commit, or a chain of annotated tags that ends in one. Every tag in the chain is checked.
+  object=$local_sha
+  type=$(git cat-file -t "$object") || fail_closed "could not read the object pushed to $remote_ref"
+  while [ "$type" = tag ]; do
+    tag=$(git cat-file tag "$object") || fail_closed "could not read a tag pushed to $remote_ref"
+    header=$(printf '%s\n' "$tag" | sed '/^$/q')
+    tagger=$(printf '%s\n' "$header" | sed -n 's/^tagger \(.*\)$/\1/p')
+    if printf '%s\n' "$tag" | sed '1,/^$/d' | grep -qiE "$banned_message" ||
+       printf '%s\n' "$tagger" | grep -qiE "$banned_identity"; then
+      echo "pre-push: a tag pushed to $remote_ref carries AI attribution." >&2
+      status=1
+    fi
+    if [ -n "$suffix" ]; then
+      email=$(printf '%s\n' "$tagger" | sed -n 's/.*<\(.*\)>.*/\1/p')
+      has_suffix "$email" || { echo "pre-push: a tag pushed to $remote_ref has a tagger email outside $suffix." >&2; status=1; }
+    fi
+    object=$(printf '%s\n' "$header" | sed -n 's/^object //p')
+    type=$(git cat-file -t "$object") || fail_closed "could not follow a tag pushed to $remote_ref"
   done
+  if [ "$type" != commit ]; then
+    echo "pre-push: $remote_ref would receive a $type, not a commit." >&2
+    status=1
+  fi
+
+  # No filename globbing while the patterns are split into words.
+  set -f
+  for pattern in $deny_refs; do
+    for ref in "$local_ref" "$remote_ref"; do
+      case "$ref" in
+        $pattern) echo "pre-push: $ref matches hooks.denyPushRef '$pattern'." >&2; status=1; break ;;
+      esac
+    done
+  done
+  set +f
+
   case "$remote_ref" in *[Cc]laude*) echo "pre-push: branch name mentions an AI tool: $remote_ref" >&2; status=1 ;; esac
 done
 
