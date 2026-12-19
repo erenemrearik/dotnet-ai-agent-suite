@@ -7,6 +7,11 @@ the API.
 
 ## [Unreleased]
 
+### Fixed
+
+- `server.json` names `https://api.nuget.org/v3/index.json` as the NuGet base URL, the value the
+  MCP Registry accepts. The copy inside the 0.1.0-preview.1 package still has the old value.
+
 ## [0.1.0-preview.1] - 2026-12-18
 
 The first preview of EF SQL Guard, a read-only MCP server that lets AI agents check EF Core
