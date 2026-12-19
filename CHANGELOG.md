@@ -7,6 +7,10 @@ the API.
 
 ## [Unreleased]
 
+### Added
+
+- The NuGet package has an icon, `docs/logo.svg` rendered at 512 px.
+
 ### Fixed
 
 - `server.json` names `https://api.nuget.org/v3/index.json` as the NuGet base URL, the value the
