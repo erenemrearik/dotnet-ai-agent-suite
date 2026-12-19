@@ -126,7 +126,7 @@ separate install. Most MCP clients accept this configuration:
   "mcpServers": {
     "ef-sql-guard": {
       "command": "dnx",
-      "args": ["EfSqlGuard.Mcp@0.1.0-preview.1", "--yes"],
+      "args": ["EfSqlGuard.Mcp@0.1.0-preview.2", "--yes"],
       "env": {
         "EF_SQL_GUARD_CONNECTION": "Server=...;Database=...;User Id=plan_reader;Password=..."
       }

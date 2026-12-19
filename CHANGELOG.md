@@ -7,14 +7,20 @@ the API.
 
 ## [Unreleased]
 
+## [0.1.0-preview.2] - 2026-12-19
+
+A packaging release: the analyzer and the MCP tools are unchanged.
+
 ### Added
 
 - The NuGet package has an icon, `docs/logo.svg` rendered at 512 px.
+- The README installs the server from NuGet with `dnx`, and the server is listed in the MCP
+  Registry as `io.github.erenemrearik/ef-sql-guard`.
 
 ### Fixed
 
 - `server.json` names `https://api.nuget.org/v3/index.json` as the NuGet base URL, the value the
-  MCP Registry accepts. The copy inside the 0.1.0-preview.1 package still has the old value.
+  MCP Registry accepts. The 0.1.0-preview.1 package still carries the old value.
 
 ## [0.1.0-preview.1] - 2026-12-18
 
@@ -65,5 +71,6 @@ migrations and queries against SQL Server.
   The audit does not report this yet.
 - A query plan shows one query at a time, so N+1 loops have to be found in the C# code.
 
-[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.1...HEAD
+[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.2...HEAD
+[0.1.0-preview.2]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.1...v0.1.0-preview.2
 [0.1.0-preview.1]: https://github.com/erenemrearik/dotnet-ai-agent-suite/releases/tag/v0.1.0-preview.1

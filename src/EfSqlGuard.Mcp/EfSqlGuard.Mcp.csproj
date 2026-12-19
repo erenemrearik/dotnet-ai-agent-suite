@@ -9,7 +9,7 @@
     <ToolCommandName>ef-sql-guard-mcp</ToolCommandName>
     <PackageType>McpServer</PackageType>
     <!-- Keep in step with .mcp/server.json (a test checks it). -->
-    <Version>0.1.0-preview.1</Version>
+    <Version>0.1.0-preview.2</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <!-- NuGet takes only PNG or JPEG icons; docs/logo-512.png is docs/logo.svg rendered at 512 px. -->
     <PackageIcon>icon.png</PackageIcon>
