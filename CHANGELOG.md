@@ -7,6 +7,16 @@ the API.
 
 ## [Unreleased]
 
+## [0.1.0-preview.3] - 2026-12-21
+
+### Changed
+
+- All three MCP tools explain when to use them and which JSON fields they return.
+  The SQL tools describe the default input limit of 2,000,000 characters.
+- `inspect_schema_safe` exposes the existing limit of one to five table names in its
+  input schema and explains how missing or inaccessible tables appear in `notFound`.
+  SQL execution behavior and result formats are unchanged.
+
 ## [0.1.0-preview.2] - 2026-12-19
 
 A packaging release: the analyzer and the MCP tools are unchanged.
@@ -71,6 +81,7 @@ migrations and queries against SQL Server.
   The audit does not report this yet.
 - A query plan shows one query at a time, so N+1 loops have to be found in the C# code.
 
-[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.2...HEAD
+[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.3...HEAD
+[0.1.0-preview.3]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.2...v0.1.0-preview.3
 [0.1.0-preview.2]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.1...v0.1.0-preview.2
 [0.1.0-preview.1]: https://github.com/erenemrearik/dotnet-ai-agent-suite/releases/tag/v0.1.0-preview.1
