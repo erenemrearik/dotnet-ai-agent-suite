@@ -37,6 +37,18 @@ public sealed class ServerTests
     }
 
     [Fact]
+    public async Task Schema_tool_advertises_the_table_count_limits_enforced_by_the_inspector()
+    {
+        await using var server = await InMemoryServer.StartAsync();
+        var tools = await server.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var schema = tools.Single(t => t.Name == "inspect_schema_safe").ProtocolTool.InputSchema;
+        var names = schema.GetProperty("properties").GetProperty("tableNames");
+
+        names.GetProperty("minItems").GetInt32().ShouldBe(1);
+        names.GetProperty("maxItems").GetInt32().ShouldBe(SchemaInspectorOptions.Default.MaxTables);
+    }
+
+    [Fact]
     public async Task Tool_definitions_stay_within_the_token_budget()
     {
         await using var server = await InMemoryServer.StartAsync();

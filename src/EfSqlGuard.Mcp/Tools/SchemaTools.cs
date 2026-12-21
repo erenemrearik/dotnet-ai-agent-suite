@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using SqlAnalysis.Core.Models;
@@ -15,10 +16,13 @@ public sealed class SchemaTools(ISchemaInspector inspector, EfSqlGuardOptions op
         ReadOnly = true,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Reads indexes, approximate row counts and foreign keys of up to 5 tables from the "
-        + "catalog, without reading table data. Shows whether each foreign key has a supporting index.")]
+    [Description("Check existing indexes before acting on analyze_ef_query suggestions. "
+        + "Reads only SQL Server catalog metadata. JSON "
+        + "reports tables with approximate row counts, indexes and foreign key index coverage, notFound "
+        + "for missing or hidden names, and truncated.")]
     public Task<SchemaSummary> InspectSchemaSafeAsync(
-        [Description("Table names such as \"dbo.Orders\"; \"Orders\" matches every schema.")] string[] tableNames,
+        [Description("1-5 names. dbo.Orders targets one schema. Orders searches all.")]
+        [MinLength(1), MaxLength(5)] string[] tableNames,
         CancellationToken cancellationToken)
     {
         if (tableNames is null)

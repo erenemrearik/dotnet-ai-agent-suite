@@ -14,11 +14,12 @@ public sealed class MigrationTools(IMigrationSafetyAnalyzer analyzer, EfSqlGuard
         ReadOnly = true,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Checks a migration T-SQL script (e.g. 'dotnet ef migrations script' output) for statements "
-        + "unsafe on a live database: NOT NULL adds, drops, type changes, offline indexes, unindexed foreign "
-        + "keys, unbatched updates. Parses only; never runs SQL.")]
+    [Description("Audit T-SQL offline for risky drops, NOT NULL adds, type changes, "
+        + "offline indexes, unindexed foreign keys and unbatched updates. Never runs SQL. JSON includes "
+        + "isSafeForZeroDowntime, findings (ruleId, severity, lineNumber, message, safeAlternative) "
+        + "and truncated. For SELECT plans use analyze_ef_query.")]
     public MigrationAuditResult AuditEfMigration(
-        [Description("The migration script text.")] string migrationSql)
+        [Description("dotnet ef migrations script output (default max 2,000,000 characters).")] string migrationSql)
     {
         ToolInput.Require(migrationSql, nameof(migrationSql), options.MaxSqlCharacters);
         return analyzer.Audit(migrationSql);
