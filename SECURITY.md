@@ -2,7 +2,20 @@
 
 ## Supported versions
 
-There are no releases yet. Fixes go to the `main` branch.
+EF SQL Guard is available as a [NuGet preview](https://www.nuget.org/packages/EfSqlGuard.Mcp).
+Fixes go to `main`. Check the [changelog](CHANGELOG.md) for published versions.
+
+## Access and data handling
+
+- Leave `EF_SQL_GUARD_CONNECTION` unset to audit migration SQL without database access.
+- Plan analysis and schema inspection need a SQL Server connection. Use a dedicated
+  non-production account with `db_datareader` and `SHOWPLAN`. Read-only application
+  intent alone does not enforce permissions.
+- Treat input SQL, plans and metadata as sensitive. Tool responses go to the MCP
+  client. Keep connection strings out of source control and redact reports.
+- The separate demo creates, populates and drops a temporary database using LocalDB
+  or `EF_SQL_GUARD_DEMO_SERVER`. Run it only on a disposable development instance.
+  The MCP server itself needs no database creation privileges.
 
 ## Reporting a vulnerability
 
@@ -14,9 +27,7 @@ I aim to reply within a week. The advisory is published once the fix is on `main
 
 ## What counts
 
-These tools read SQL that comes from AI agents, and the planned MCP server and plan tools will
-connect to SQL Server. They are meant to be read-only, so these are
-in scope:
+The server processes SQL supplied by agents. Please report any of the following.
 
 - A way to make a tool change a database, its schema or its data.
 - Input that runs on a server when the tool should only parse it or ask for its plan.
