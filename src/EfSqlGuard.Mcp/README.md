@@ -3,7 +3,7 @@
 <!-- mcp-name: io.github.erenemrearik/ef-sql-guard -->
 
 A local (stdio) MCP server that lets AI agents check EF Core work against SQL Server without
-running anything. All tools are read-only.
+applying migrations or executing submitted queries. All tools are read-only.
 
 | Tool | What it does | Needs a database |
 | --- | --- | --- |
@@ -13,24 +13,24 @@ running anything. All tools are read-only.
 
 ## Use it
 
-Needs the .NET 10 SDK or later, which provides `dnx`. Most MCP clients accept:
+Use the .NET 10 SDK or a newer SDK with the .NET 10 runtime. Start with a local migration audit.
 
 ```json
 {
   "mcpServers": {
     "ef-sql-guard": {
-      "command": "dnx",
-      "args": ["EfSqlGuard.Mcp@0.1.0-preview.2", "--yes"],
-      "env": {
-        "EF_SQL_GUARD_CONNECTION": "Server=...;Database=...;User Id=plan_reader;Password=...;TrustServerCertificate=true"
-      }
+      "command": "dotnet",
+      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.2", "--yes"]
     }
   }
 }
 ```
 
-`EF_SQL_GUARD_CONNECTION` is optional: without it `audit_ef_migration` still works, and the
-database tools explain how to configure one. Use a login that has only `db_datareader` and
+Ask your agent to call `audit_ef_migration` on `ALTER TABLE Customers DROP COLUMN Email;`.
+Expect a critical `ESG002` finding on line 1.
+
+For schema and plan tools, set `EF_SQL_GUARD_CONNECTION` in the server environment.
+Keep credentials out of source control. Use a login that has only `db_datareader` and
 `SHOWPLAN`, on a non-production database. Query plans are estimated with `SET SHOWPLAN_XML ON`,
 so queries are compiled but never run.
 

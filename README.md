@@ -2,22 +2,124 @@
   <img src="docs/logo.svg" width="96" height="96" alt="dotnet-ai-agent-suite logo: code brackets around a connector">
 </p>
 
-# dotnet-ai-agent-suite
+# EF SQL Guard MCP
 
-Read-only .NET tools that let AI agents analyse SQL Server safely. The goal is to expose them as
-Model Context Protocol (MCP) servers.
+**Catch risky EF Core migrations before deployment.** Paste a SQL Server migration into
+your coding agent and get the affected line, severity and a safer rollout plan.
+The migration audit runs locally without a database connection.
 
-![The MCP server auditing the BrokenShop release migration and summarising two query plans](docs/demo.gif)
+[![NuGet](https://img.shields.io/nuget/vpre/EfSqlGuard.Mcp)](https://www.nuget.org/packages/EfSqlGuard.Mcp)
+[![EF SQL Guard on Glama](https://glama.ai/mcp/servers/erenemrearik/dotnet-ai-agent-suite/badges/score.svg)](https://glama.ai/mcp/servers/erenemrearik/dotnet-ai-agent-suite)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-The demo calls the MCP server over stdio the way an agent does, on the [BrokenShop sample](#sample).
-Run it with `dotnet build src/EfSqlGuard.Mcp -c Release` and then `dotnet run demo/Demo.cs`, which
-creates its own `EfSqlGuardDemo` database on LocalDB, or on the server named by the
-`EF_SQL_GUARD_DEMO_SERVER` connection string. [`demo/RenderGif.cs`](demo/RenderGif.cs) turns its
-output into the GIF above.
+![EF SQL Guard flags a risky migration and summarises two estimated query plans](docs/demo.gif)
 
-## Status
+## Quick start
 
-Early stage, work in progress. APIs may change. [CHANGELOG.md](CHANGELOG.md) lists the releases.
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or a newer SDK
+with the .NET 10 runtime. Choose one client. The first launch downloads the preview package
+from NuGet. Leave `EF_SQL_GUARD_CONNECTION` unset for this example.
+
+### Claude Code
+
+```bash
+claude mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.2 --yes
+```
+
+### Cursor
+
+Add this to `~/.cursor/mcp.json`. Merge the `ef-sql-guard` entry if `mcpServers` already exists.
+
+```json
+{
+  "mcpServers": {
+    "ef-sql-guard": {
+      "command": "dotnet",
+      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.2", "--yes"]
+    }
+  }
+}
+```
+
+### Claude Desktop
+
+Open **Settings → Developer → Edit Config**. Merge the entry into `claude_desktop_config.json`,
+then quit and reopen Claude.
+
+```json
+{
+  "mcpServers": {
+    "ef-sql-guard": {
+      "command": "dotnet",
+      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.2", "--yes"]
+    }
+  }
+}
+```
+
+### Codex
+
+```bash
+codex mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.2 --yes
+```
+
+### Try it without SQL Server
+
+Start a new session and paste this prompt.
+
+```text
+Use audit_ef_migration to review the SQL below. Do not execute it.
+Explain the risk and suggest a safer rollout.
+
+ALTER TABLE Customers DROP COLUMN Email;
+```
+
+Expect **ESG002 · Critical · line 1**. Deployed code may still depend on `Email`.
+Remove those reads and writes first, back up the data and drop the column in a later release.
+
+See [accuracy and limitations](#accuracy) for results on 48 hand-labelled cases.
+The [preview API](CHANGELOG.md) may change.
+
+## MCP server
+
+`src/EfSqlGuard.Mcp` exposes these analyses to AI agents as a local STDIO MCP server. All tools
+are read-only.
+
+| Tool | Input | Needs a database |
+| --- | --- | --- |
+| `audit_ef_migration` | `migrationSql`: a migration script, e.g. from `dotnet ef migrations script` | No |
+| `analyze_ef_query` | `sql`: a query from EF Core's `ToQueryString()` | Yes |
+| `inspect_schema_safe` | `tableNames`: up to 5 names such as `dbo.Orders` | Yes |
+
+`inspect_schema_safe` reads only catalog views. It reports each table's approximate row count, its
+indexes and its foreign keys, and it shows whether each foreign key has a supporting index. Table
+names are sent as query parameters. Names that point to another database or server are refused.
+
+Results are JSON text, and severities are names such as `"High"`. The tools declare no output
+schema, which keeps the tool list small. A rejected input returns a tool error that explains why.
+
+The server is published as [EfSqlGuard.Mcp on NuGet](https://www.nuget.org/packages/EfSqlGuard.Mcp)
+and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.erenemrearik/ef-sql-guard)
+as `io.github.erenemrearik/ef-sql-guard`.
+
+### Security and permissions
+
+The local server parses migration SQL in memory. It never applies migrations.
+For query plans or schema inspection, supply `EF_SQL_GUARD_CONNECTION` to the server
+through your client's environment settings. Keep credentials out of prompts and
+version-controlled files. Restart the server after changing the environment.
+
+Use a dedicated non-production login with `db_datareader` and `SHOWPLAN` and no write
+permissions. SQL Server compiles the submitted query to estimate its plan.
+Schema inspection reads catalog views. Tool results can reveal schema names and SQL details
+to your MCP client and its model provider. See [SECURITY.md](SECURITY.md).
+
+### Run from source
+
+To run the server from a clone instead, build it with `dotnet build src/EfSqlGuard.Mcp -c Release`
+and use `"command": "dotnet"` with the path to
+`src/EfSqlGuard.Mcp/bin/Release/net10.0/EfSqlGuard.Mcp.dll` as the only argument. Start the DLL
+itself, not `dotnet run`: build output on stdout would corrupt the protocol.
 
 ## Accuracy
 
@@ -35,7 +137,7 @@ already exist in the database. The audit also cannot tell that adding a `NOT NUL
 default rewrites every row on Standard and Express editions. See [evals/README.md](evals/README.md)
 for the cases and how to add one.
 
-## What works today
+## Migration rules
 
 `src/SqlAnalysis.Core` contains a T-SQL migration safety analyzer built on
 `Microsoft.SqlServer.TransactSql.ScriptDom`. It audits migration scripts, such as scripts generated
@@ -98,53 +200,13 @@ returns no plan for it under SHOWPLAN. Linked servers and `OPENROWSET` are rejec
 with a login that has only `db_datareader` and `SHOWPLAN`: `ApplicationIntent=ReadOnly` routes
 the connection but does not make it read-only.
 
-## MCP server
+## Reproduce the demo
 
-`src/EfSqlGuard.Mcp` exposes these analyses to AI agents as a local STDIO MCP server. All tools
-are read-only.
-
-| Tool | Input | Needs a database |
-| --- | --- | --- |
-| `audit_ef_migration` | `migrationSql`: a migration script, e.g. from `dotnet ef migrations script` | No |
-| `analyze_ef_query` | `sql`: a query from EF Core's `ToQueryString()` | Yes |
-| `inspect_schema_safe` | `tableNames`: up to 5 names such as `dbo.Orders` | Yes |
-
-`inspect_schema_safe` reads only catalog views. It reports each table's approximate row count, its
-indexes and its foreign keys, and it shows whether each foreign key has a supporting index. Table
-names are sent as query parameters. Names that point to another database or server are refused.
-
-Results are JSON text, and severities are names such as `"High"`. The tools declare no output
-schema, which keeps the tool list small. A rejected input returns a tool error that explains why.
-
-The server is published as [EfSqlGuard.Mcp on NuGet](https://www.nuget.org/packages/EfSqlGuard.Mcp)
-and listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.erenemrearik/ef-sql-guard)
-as `io.github.erenemrearik/ef-sql-guard`. `dnx` comes with the .NET 10 SDK and runs it without a
-separate install. Most MCP clients accept this configuration:
-
-```json
-{
-  "mcpServers": {
-    "ef-sql-guard": {
-      "command": "dnx",
-      "args": ["EfSqlGuard.Mcp@0.1.0-preview.2", "--yes"],
-      "env": {
-        "EF_SQL_GUARD_CONNECTION": "Server=...;Database=...;User Id=plan_reader;Password=..."
-      }
-    }
-  }
-}
-```
-
-To run the server from a clone instead, build it with `dotnet build src/EfSqlGuard.Mcp -c Release`
-and use `"command": "dotnet"` with the path to
-`src/EfSqlGuard.Mcp/bin/Release/net10.0/EfSqlGuard.Mcp.dll` as the only argument. Start the DLL
-itself, not `dotnet run`: build output on stdout would corrupt the protocol.
-
-`EF_SQL_GUARD_CONNECTION` is optional. Without it, `audit_ef_migration` still works, and the two
-database tools return an error that explains how to configure a connection. Use a login that
-has only `db_datareader` and `SHOWPLAN` on a non-production database. Connection and login errors
-reach the agent without the server, database or login name. The server writes logs to stderr,
-because stdout carries the protocol.
+The demo calls the MCP server over stdio the way an agent does, on the [BrokenShop sample](#sample).
+Run it with `dotnet build src/EfSqlGuard.Mcp -c Release` and then `dotnet run demo/Demo.cs`, which
+creates, seeds and drops a temporary `EfSqlGuardDemo_<id>` database on LocalDB, or on the server named by the
+`EF_SQL_GUARD_DEMO_SERVER` connection string. [`demo/RenderGif.cs`](demo/RenderGif.cs) turns its
+output into the GIF above.
 
 ## Sample
 
