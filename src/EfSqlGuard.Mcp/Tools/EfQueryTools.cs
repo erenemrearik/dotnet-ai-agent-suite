@@ -17,11 +17,13 @@ public sealed class EfQueryTools(
         ReadOnly = true,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Gets SQL Server's estimated plan for a query without running it and reports scans, "
-        + "lookups, implicit conversions and missing indexes. Send SELECT with DECLARE lines for "
-        + "parameters, as EF Core's ToQueryString() writes it.")]
+    [Description("Diagnose slow SELECTs with an estimated plan (requires SQL Server SHOWPLAN) "
+        + "without running the query. JSON includes "
+        + "severity, estimatedSubtreeCost, findings (scans, lookups, implicit conversions), "
+        + "missingIndexes and truncated. Verify current indexes with inspect_schema_safe.")]
     public async Task<PlanSummary> AnalyzeEfQueryAsync(
-        [Description("One batch of SELECT and DECLARE statements.")] string sql,
+        [Description("One SELECT batch with optional DECLAREs from EF Core ToQueryString() "
+            + "(default max 2,000,000 characters).")] string sql,
         CancellationToken cancellationToken)
     {
         ToolInput.Require(sql, nameof(sql), options.MaxSqlCharacters);
