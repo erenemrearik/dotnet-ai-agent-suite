@@ -50,7 +50,8 @@ Console.CancelKeyPress += (_, e) =>
 await using var db = new ShopContext(new DbContextOptionsBuilder<ShopContext>().UseSqlServer(connectionString).Options);
 try
 {
-    await ShopDatabase.SetupAsync(db, stop.Token);
+    // The release is audited against the database it would run on, so it is not applied yet.
+    await db.Database.MigrateAsync("Initial", stop.Token);
     await RunAsync(db, connectionString, serverDll, stop.Token);
 }
 catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -93,7 +94,9 @@ static async Task RunAsync(ShopContext db, string connectionString, string serve
         Console.WriteLine($"  safe for zero downtime: {root.GetProperty("isSafeForZeroDowntime").GetBoolean()}");
     }
 
-    // 2. Two queries, as EF Core's ToQueryString() prints them, and their plan summaries.
+    // 2. Two queries, as EF Core's ToQueryString() prints them, and their plan summaries. They need
+    // the released schema and rows to plan for.
+    await ShopDatabase.SetupAsync(db, cancellationToken);
     var rawTotal = 0;
     var summaryTotal = 0;
     foreach (var name in (string[])["orders-in-year", "orders-with-status"])
