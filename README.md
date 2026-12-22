@@ -6,7 +6,8 @@
 
 **Catch risky EF Core migrations before deployment.** Paste a SQL Server migration into
 your coding agent and get the affected line, severity and a safer rollout plan.
-The migration audit runs locally without a database connection.
+The migration audit runs locally and needs no database; connect one and it also checks the
+current schema, for fewer false alarms.
 
 [![NuGet](https://img.shields.io/nuget/vpre/EfSqlGuard.Mcp)](https://www.nuget.org/packages/EfSqlGuard.Mcp)
 [![EF SQL Guard on Glama](https://glama.ai/mcp/servers/erenemrearik/dotnet-ai-agent-suite/badges/score.svg)](https://glama.ai/mcp/servers/erenemrearik/dotnet-ai-agent-suite)
@@ -78,7 +79,7 @@ ALTER TABLE Customers DROP COLUMN Email;
 Expect **ESG002 · Critical · line 1**. Deployed code may still depend on `Email`.
 Remove those reads and writes first, back up the data and drop the column in a later release.
 
-See [accuracy and limitations](#accuracy) for results on 48 hand-labelled cases.
+See [accuracy and limitations](#accuracy) for results on 51 hand-labelled cases.
 The [preview API](CHANGELOG.md) may change.
 
 ## MCP server
@@ -88,9 +89,16 @@ are read-only.
 
 | Tool | Input | Needs a database |
 | --- | --- | --- |
-| `audit_ef_migration` | `migrationSql`: a migration script, e.g. from `dotnet ef migrations script` | No |
+| `audit_ef_migration` | `migrationSql`: a migration script, e.g. from `dotnet ef migrations script` | Optional |
 | `analyze_ef_query` | `sql`: a query from EF Core's `ToQueryString()` | Yes |
 | `inspect_schema_safe` | `tableNames`: up to 5 names such as `dbo.Orders` | Yes |
+
+With `EF_SQL_GUARD_CONNECTION` set, `audit_ef_migration` reads the column types, indexes and
+edition behind the tables a script alters, from catalog views only. It then leaves out changes that
+only touch metadata, sees indexes that already exist, and reports defaults that the edition writes
+to every row. Point it at a database with the same schema and edition as production, before the
+migration is applied. `databaseNote` in the result says what was used. If the database cannot be
+read, the audit falls back to the script alone.
 
 `inspect_schema_safe` reads only catalog views. It reports each table's approximate row count, its
 indexes and its foreign keys, and it shows whether each foreign key has a supporting index. Table
@@ -106,7 +114,7 @@ as `io.github.erenemrearik/ef-sql-guard`.
 ### Security and permissions
 
 The local server parses migration SQL in memory. It never applies migrations.
-For query plans or schema inspection, supply `EF_SQL_GUARD_CONNECTION` to the server
+For query plans, schema inspection or schema-aware audits, supply `EF_SQL_GUARD_CONNECTION` to the server
 through your client's environment settings. Keep credentials out of prompts and
 version-controlled files. Restart the server after changing the environment.
 
@@ -124,19 +132,22 @@ itself, not `dotnet run`: build output on stdout would corrupt the protocol.
 
 ## Accuracy
 
-48 hand-labelled cases in [`evals/`](evals) score the tools against what a careful reviewer would
+51 hand-labelled cases in [`evals/`](evals) score the tools against what a careful reviewer would
 say about the same SQL, on SQL Server 2025. CI runs them on every push.
 
 | Tool | Cases | Exactly right | Misses | False alarms |
 | --- | ---: | ---: | ---: | ---: |
-| Migration audit | 36 | 32 | 0 | 4 (`ESG003` ×3, `ESG005` ×1) |
+| Migration audit, script only | 39 | 35 | 0 | 4 (`ESG003` ×3, `ESG005` ×1) |
 | Plan summary | 12 | 11 | 1 (missing index SQL Server did not suggest) | 0 |
 
-The false alarms are known: `ESG003` flags every `ALTER COLUMN` with a type, including widening
-`nvarchar` and dropping `NOT NULL`, which only change metadata; `ESG005` cannot see indexes that
-already exist in the database. The audit also cannot tell that adding a `NOT NULL` column with a
-default rewrites every row on Standard and Express editions. See [evals/README.md](evals/README.md)
-for the cases and how to add one.
+The false alarms come from what a script does not show. Without a database, `ESG003` flags every
+`ALTER COLUMN` with a type, including widening `nvarchar` and dropping `NOT NULL`, which only
+change metadata, and `ESG005` cannot see indexes that already exist. The audit also cannot tell
+that a `NOT NULL` column with a default rewrites every row on Standard and Express editions.
+
+Seven of the migration cases, those four included, are audited again with their database connected:
+all seven match their labels, with no false alarm. See [evals/README.md](evals/README.md) for the
+cases and how to add one.
 
 ## Migration rules
 
@@ -161,10 +172,12 @@ alternative.
 | --- | --- | --- |
 | `ESG001` | `NOT NULL` column added without a default that fills existing rows (`DEFAULT NULL` does not count; `IDENTITY`, computed and `rowversion` columns are exempt) | High |
 | `ESG002` | Column or table dropped | Critical |
-| `ESG003` | `ALTER COLUMN` with a data type (the previous type is not compared) | High for `char`/`varchar`/`text` targets, otherwise Medium |
+| `ESG003` | `ALTER COLUMN` with a data type (with a database, changes that only touch metadata are left out) | High for `char`/`varchar`/`text` targets, otherwise Medium |
 | `ESG004` | Index created without `ONLINE = ON` | Medium |
-| `ESG005` | Foreign key without a supporting index in the same script | Medium |
+| `ESG005` | Foreign key without a supporting index in the same script or, with a database, among the existing indexes | Medium |
 | `ESG006` | Unbatched `UPDATE`/`DELETE` inside a transaction (tables the script created first are exempt) | Medium |
+| `ESG007` | Table or column renamed with `sp_rename`, or moved with `ALTER SCHEMA ... TRANSFER` (indexes and tables the script created first are exempt) | High |
+| `ESG008` | Added column written to every existing row: `rowversion`, `IDENTITY`, persisted computed, a default on a `max`, `xml` or CLR type, from `NEWID()` or `WITH VALUES` on a nullable column; with a Standard, Web or Express database, any `NOT NULL` default | Medium |
 
 `ESG000` is reported when the script cannot be parsed or dynamic SQL cannot be analysed.
 
@@ -176,8 +189,10 @@ built from variables is reported as `ESG000`, with one exception: the
 altering a column. It is recognised only in EF Core's exact form, with `@var` declared in the same
 batch as `nvarchar(max)` and set only from `QUOTENAME`.
 
-The analyzer only sees the script. It does not connect to a database, so it cannot know about
-indexes or data that already exist there.
+By default the analyzer only sees the script. To let it use the current schema, read it first with
+`MigrationDatabaseReader` and pass it in `MigrationAuditOptions.Database`. It is used only for
+statements that no earlier statement could have affected: after an `EXEC`, a `USE` or an earlier
+change to the same column, the script is judged alone again. Row counts and data are never read.
 
 ### Execution plan summaries
 
@@ -212,7 +227,7 @@ output into the GIF above.
 ## Sample
 
 [`samples/BrokenShop.Api`](samples/BrokenShop.Api/README.md) is a small EF Core shop API with
-deliberate mistakes: a release migration that trips five of the six rules, queries that scan
+deliberate mistakes: a release migration that trips five of the eight rules, queries that scan
 instead of seek, a missing index and an N+1 loop. `dotnet run -- setup` creates its database on
 LocalDB or any SQL Server, and `dotnet run -- sql` and `dotnet run -- script` print the SQL to
 feed the MCP tools.

@@ -8,6 +8,8 @@ Fixes go to `main`. Check the [changelog](CHANGELOG.md) for published versions.
 ## Access and data handling
 
 - Leave `EF_SQL_GUARD_CONNECTION` unset to audit migration SQL without database access.
+  When it is set, the audit reads catalog views (column types, indexes, edition) for the
+  tables the script alters. It sends their names as parameters and never sends the script.
 - Plan analysis and schema inspection need a SQL Server connection. Use a dedicated
   non-production account with `db_datareader` and `SHOWPLAN`. Read-only application
   intent alone does not enforce permissions.

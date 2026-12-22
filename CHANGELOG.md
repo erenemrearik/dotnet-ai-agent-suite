@@ -7,6 +7,23 @@ the API.
 
 ## [Unreleased]
 
+### Added
+
+- `audit_ef_migration` uses the database in `EF_SQL_GUARD_CONNECTION`, when one is set, to read
+  the current column types, indexes and edition of the tables a script alters. `ESG003` no longer
+  reports changes that only touch metadata, such as widening `nvarchar(100)` to `nvarchar(200)`,
+  and `ESG005` sees indexes that already exist. The new `databaseNote` field says what was read,
+  or why the audit fell back to the script alone.
+- `ESG007` (High): a table or column renamed with `sp_rename`, or a table moved to another schema,
+  which breaks the application version that is still running.
+- `ESG008` (Medium): an added column that is written to every existing row: `rowversion`,
+  `IDENTITY`, persisted computed columns, and defaults on `max`, `xml` and CLR types, from
+  `NEWID()` or `WITH VALUES` on a nullable column. With a database on Standard, Web or Express edition, any `NOT NULL` default.
+
+### Changed
+
+- Scripts with these renames or added columns are no longer reported as safe for zero downtime.
+
 ## [0.1.0-preview.3] - 2026-12-21
 
 ### Changed

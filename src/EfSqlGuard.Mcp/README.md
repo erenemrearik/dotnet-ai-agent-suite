@@ -9,7 +9,7 @@ applying migrations or executing submitted queries. All tools are read-only.
 
 | Tool | What it does | Needs a database |
 | --- | --- | --- |
-| `audit_ef_migration` | Flags statements in a migration script that are unsafe on a live database: `NOT NULL` columns without a default, dropped columns and tables, type changes that rewrite every row, offline index builds, foreign keys without an index, unbatched data changes inside a transaction | No |
+| `audit_ef_migration` | Flags statements in a migration script that are unsafe on a live database: `NOT NULL` columns without a default, dropped columns and tables, renames, type changes and added columns that rewrite every row, offline index builds, foreign keys without an index, unbatched data changes inside a transaction | Optional: with one, it also uses the current schema and edition |
 | `analyze_ef_query` | Summarises the estimated plan of a query from EF Core's `ToQueryString()`: scans that filter row by row, key lookups, implicit conversions, joins without a predicate, missing indexes | Yes |
 | `inspect_schema_safe` | Row counts, indexes and foreign keys (with whether each has a supporting index) for up to 5 tables, from catalog views only | Yes |
 
@@ -31,7 +31,7 @@ Use the .NET 10 SDK or a newer SDK with the .NET 10 runtime. Start with a local 
 Ask your agent to call `audit_ef_migration` on `ALTER TABLE Customers DROP COLUMN Email;`.
 Expect a critical `ESG002` finding on line 1.
 
-For schema and plan tools, set `EF_SQL_GUARD_CONNECTION` in the server environment.
+For the schema and plan tools, and for audits with fewer false alarms, set `EF_SQL_GUARD_CONNECTION` in the server environment.
 Keep credentials out of source control. Use a login that has only `db_datareader` and
 `SHOWPLAN`, on a non-production database. Query plans are estimated with `SET SHOWPLAN_XML ON`,
 so queries are compiled but never run.

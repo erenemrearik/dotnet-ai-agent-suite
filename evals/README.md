@@ -1,6 +1,6 @@
 # Evals
 
-48 hand-labelled cases that score `audit_ef_migration` and the plan summary behind
+51 hand-labelled cases that score `audit_ef_migration` and the plan summary behind
 `analyze_ef_query` against what a careful reviewer would say about the same SQL. The unit
 tests pin individual behaviours; the evals measure how often the tools are right on SQL that
 looks like real EF Core output, including the cases they get wrong.
@@ -16,9 +16,12 @@ CI runs it against SQL Server 2025 and shows the report on the run page.
 
 ## Cases
 
-- `migrations/` (36 cases) — scripts in the shape `dotnet ef migrations script` produces,
+- `migrations/` (39 cases) — scripts in the shape `dotnet ef migrations script` produces,
   including EF Core's default-constraint drop and `--idempotent` wrapping, plus hand-written
-  steps. Scored by rule id (`ESG001` … `ESG006`, `ESG000` for SQL that cannot be checked).
+  steps. Scored by rule id (`ESG001` … `ESG008`, `ESG000` for SQL that cannot be checked).
+  Cases with a `given` header are audited a second time with that schema in a throw-away
+  database, as `audit_ef_migration` does when a connection is configured. There the known gaps
+  do not count: the audit must match the labels exactly.
 - `queries/` (12 cases) — queries in the shape `ToQueryString()` produces, run against the
   [BrokenShop sample](../samples/BrokenShop.Api) database (50,000 orders). The runner creates a
   throw-away database, seeds it, and drops it afterwards. Scored by plan finding of Medium
@@ -42,6 +45,7 @@ Each case is one `.sql` file whose leading comments label it:
 | `known-false-positive` | A label the tool reports wrongly today. The case still counts against precision. |
 | `known-false-negative` | A label the tool misses today. The case still counts against recall. |
 | `gap` | A real risk no rule covers yet; listed in the report, not scored. |
+| `given` | Migration cases only: T-SQL, on one line, that creates the tables as they are before the migration. |
 
 ## Adding a case
 
