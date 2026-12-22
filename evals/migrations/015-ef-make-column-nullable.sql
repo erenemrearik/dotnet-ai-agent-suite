@@ -1,5 +1,6 @@
 -- expect: none
 -- known-false-positive: ESG003
+-- given: CREATE TABLE [Customers] ([Id] int NOT NULL PRIMARY KEY, [Email] nvarchar(200) NOT NULL);
 -- why: Allowing NULL while repeating the unchanged type changes only metadata (8 log records for 20,000 rows, on Express and Developer alike).
 
 BEGIN TRANSACTION;

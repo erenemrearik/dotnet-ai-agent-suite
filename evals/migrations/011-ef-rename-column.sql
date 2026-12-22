@@ -1,6 +1,5 @@
--- expect: none
--- gap: Renaming a column breaks the previous app version during a rolling deploy; no rule covers it.
--- why: sp_rename changes no data, so no rule applies.
+-- expect: ESG007
+-- why: The app version still running during a rolling deploy queries Name and fails with "Invalid column name".
 
 BEGIN TRANSACTION;
 EXEC sp_rename N'[Customers].[Name]', N'FullName', 'COLUMN';

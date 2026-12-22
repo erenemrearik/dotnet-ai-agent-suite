@@ -27,7 +27,7 @@ public sealed class MigrationSafetyAnalyzerTests
 
         result.IsSafeForZeroDowntime.ShouldBeFalse();
         result.Findings.Select(f => f.RuleId).Distinct().Order(StringComparer.Ordinal)
-            .ShouldBe(["ESG001", "ESG002", "ESG003", "ESG004", "ESG005", "ESG006"]);
+            .ShouldBe(["ESG001", "ESG002", "ESG003", "ESG004", "ESG005", "ESG006", "ESG007", "ESG008"]);
         result.Findings.Select(f => f.LineNumber).ShouldBeInOrder(SortDirection.Ascending);
     }
 

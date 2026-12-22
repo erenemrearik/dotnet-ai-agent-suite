@@ -51,6 +51,14 @@ internal sealed class ConfiguredShowPlanFetcher(EfSqlGuardOptions options) : ISh
         _fetcher.Service.FetchAsync(sql, cancellationToken);
 }
 
+internal sealed class ConfiguredMigrationDatabaseReader(EfSqlGuardOptions options) : IMigrationDatabaseReader
+{
+    private readonly Configured<MigrationDatabaseReader> _reader = new(options, c => new MigrationDatabaseReader(c));
+
+    public Task<MigrationDatabase> ReadAsync(IReadOnlyCollection<string> tableNames, CancellationToken cancellationToken = default) =>
+        _reader.Service.ReadAsync(tableNames, cancellationToken);
+}
+
 internal sealed class ConfiguredSchemaInspector(EfSqlGuardOptions options) : ISchemaInspector
 {
     private readonly Configured<SchemaInspector> _inspector = new(options, c => new SchemaInspector(c));

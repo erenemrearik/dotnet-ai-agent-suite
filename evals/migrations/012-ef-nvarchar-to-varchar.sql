@@ -1,4 +1,5 @@
 -- expect: ESG003
+-- given: CREATE TABLE [Customers] ([Id] int NOT NULL PRIMARY KEY, [FullName] nvarchar(200) NOT NULL);
 -- why: nvarchar to varchar rewrites every row (20,017 log records for 20,000 rows) and loses characters outside the code page.
 
 BEGIN TRANSACTION;

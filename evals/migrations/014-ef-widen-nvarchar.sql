@@ -1,5 +1,6 @@
 -- expect: none
 -- known-false-positive: ESG003
+-- given: CREATE TABLE [Products] ([Id] int NOT NULL PRIMARY KEY, [Name] nvarchar(100) NOT NULL);
 -- why: Widening nvarchar(100) to nvarchar(200) changes only metadata (9 log records for 20,000 rows, on Express and Developer alike); EF's default-constraint drop around it changes no data.
 
 BEGIN TRANSACTION;

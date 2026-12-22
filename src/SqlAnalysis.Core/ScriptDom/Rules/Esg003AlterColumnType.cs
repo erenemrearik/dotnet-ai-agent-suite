@@ -6,7 +6,8 @@ namespace SqlAnalysis.Core.ScriptDom.Rules;
 /// <summary>
 /// ESG003: <c>ALTER COLUMN</c> that changes the data type. Unless it only widens a variable-length
 /// column, SQL Server rewrites every row under a schema-modification lock; a non-Unicode target
-/// type can also silently lose characters (NVARCHAR to VARCHAR).
+/// type can also silently lose characters (NVARCHAR to VARCHAR). When the current column is known,
+/// changes that only touch metadata are not reported.
 /// </summary>
 public sealed class Esg003AlterColumnType : IMigrationRule
 {
@@ -43,9 +44,18 @@ public sealed class Esg003AlterColumnType : IMigrationRule
 
             var table = MigrationScript.DisplayName(node.SchemaObjectName);
             var column = node.ColumnIdentifier.Value;
+            var existing = script.DatabaseColumnAt(node.SchemaObjectName, column, node);
+            var change = existing is null
+                ? ColumnChange.Unknown
+                : ColumnChangeClassifier.Classify(node, existing, script.Options.Database?.Collation);
+            if (change == ColumnChange.MetadataOnly)
+            {
+                return;
+            }
+
             var isNonUnicode = node.DataType is SqlDataTypeReference sql && NonUnicodeText.Contains(sql.SqlDataTypeOption);
 
-            Findings.Add(isNonUnicode
+            var finding = isNonUnicode
                 ? new MigrationFinding(
                     rule.RuleId,
                     Severity.High,
@@ -57,7 +67,16 @@ public sealed class Esg003AlterColumnType : IMigrationRule
                     Severity.Medium,
                     node.StartLine,
                     $"Column '{table}.{column}' changes type: unless this only widens a variable-length column, SQL Server rewrites every row under a schema-modification lock.",
-                    "Confirm the change is a pure widening (e.g. VARCHAR(50) to VARCHAR(100)); otherwise use a new column plus batched backfill."));
+                    "Confirm the change is a pure widening (e.g. VARCHAR(50) to VARCHAR(100)); otherwise use a new column plus batched backfill.");
+
+            // Not "safe": an unchanged column usually means the audit reads a database that already
+            // has this migration, while the target still has the old type. Judge the script alone.
+            Findings.Add(change == ColumnChange.None
+                ? finding with
+                {
+                    Message = finding.Message + " The connected database already has this definition, so the migration may already be applied there and the previous type is unknown.",
+                }
+                : finding);
         }
     }
 }

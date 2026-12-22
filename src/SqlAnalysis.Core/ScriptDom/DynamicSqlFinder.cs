@@ -19,6 +19,7 @@ internal sealed partial class DynamicSqlFinder(int initialTransactionDepth)
     : ExecutionPathVisitor(initialTransactionDepth)
 {
     private readonly List<DynamicSql> _found = [];
+    private readonly HashSet<int> _constraintDrops = [];
 
     // Local variables live for one batch, so quoted-name variables are collected per batch as the
     // visitor enters it.
@@ -31,27 +32,52 @@ internal sealed partial class DynamicSqlFinder(int initialTransactionDepth)
         return finder._found;
     }
 
+    /// <summary>
+    /// Offsets of the EXEC statements that are EF Core's drop of a column's default constraint
+    /// (see <see cref="DropsConstraintNamedByVariable"/>), which change no column, index or name.
+    /// </summary>
+    public static HashSet<int> FindConstraintDrops(TSqlScript script)
+    {
+        var finder = new DynamicSqlFinder(0);
+        script.Accept(finder);
+        return finder._constraintDrops;
+    }
+
     public override void Visit(TSqlBatch node) => _quotedNameVariables = QuotedNameVariables.Find(node);
 
     public override void Visit(ExecuteStatement node)
     {
-        switch (node.ExecuteSpecification?.ExecutableEntity)
+        if (!IsDynamicSql(node))
         {
-            case ExecutableStringList list when list.Strings.All(s => s is StringLiteral):
-                Add(node, string.Concat(list.Strings.Cast<StringLiteral>().Select(s => s.Value)));
-                break;
-
-            case ExecutableStringList list when !DropsConstraintNamedByVariable(list.Strings):
-                Add(node, null);
-                break;
-
-            case ExecutableProcedureReference procedure when IsSpExecuteSql(procedure):
-                Add(node, procedure.Parameters.FirstOrDefault()?.ParameterValue is StringLiteral literal ? literal.Value : null);
-                break;
+            return;
         }
+
+        if (node.ExecuteSpecification.ExecutableEntity is ExecutableStringList list && DropsConstraintNamedByVariable(list.Strings))
+        {
+            _constraintDrops.Add(node.StartOffset);
+            return;
+        }
+
+        _found.Add(new DynamicSql(node.StartLine, ConstantSql(node), InTransaction));
     }
 
-    private void Add(TSqlFragment node, string? sql) => _found.Add(new DynamicSql(node.StartLine, sql, InTransaction));
+    /// <summary>True for <c>EXEC('...')</c> and <c>sp_executesql</c>, false for any other procedure call.</summary>
+    public static bool IsDynamicSql(ExecuteStatement node) => node.ExecuteSpecification?.ExecutableEntity switch
+    {
+        ExecutableStringList => true,
+        ExecutableProcedureReference procedure => IsSpExecuteSql(procedure),
+        _ => false,
+    };
+
+    /// <summary>The SQL a dynamic call runs when it is a constant string, otherwise null.</summary>
+    public static string? ConstantSql(ExecuteStatement node) => node.ExecuteSpecification?.ExecutableEntity switch
+    {
+        ExecutableStringList list when list.Strings.All(s => s is StringLiteral) =>
+            string.Concat(list.Strings.Cast<StringLiteral>().Select(s => s.Value)),
+        ExecutableProcedureReference procedure when IsSpExecuteSql(procedure) =>
+            (procedure.Parameters.FirstOrDefault()?.ParameterValue as StringLiteral)?.Value,
+        _ => null,
+    };
 
     /// <summary>
     /// True only for EF Core's exact <c>EXEC(N'ALTER TABLE [T] DROP CONSTRAINT ' + @var + ';')</c>,

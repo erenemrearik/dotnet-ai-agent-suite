@@ -5,7 +5,8 @@ namespace SqlAnalysis.Core.ScriptDom.Rules;
 
 /// <summary>
 /// ESG005: a foreign key whose columns are not the leading key columns of any index created in the
-/// script. Without one, every DELETE/UPDATE on the referenced table scans the referencing table.
+/// script or already in the database, when that is known. Without one, every DELETE/UPDATE on the
+/// referenced table scans the referencing table.
 /// </summary>
 public sealed class Esg005ForeignKeyWithoutIndex : IMigrationRule
 {
@@ -35,15 +36,19 @@ public sealed class Esg005ForeignKeyWithoutIndex : IMigrationRule
                 index.Table == table
                 && !index.IsFiltered
                 && IsVisibleFromHere(index.Scope)
-                && index.KeyColumns.Count >= fkColumns.Count
-                && index.KeyColumns.Take(fkColumns.Count).ToHashSet(StringComparer.Ordinal).SetEquals(fkColumns));
+                && StartsWith(index.KeyColumns, fkColumns));
 
-        public override void Visit(CreateTableStatement node) => CheckDefinition(node.SchemaObjectName, node.Definition);
+        private static bool StartsWith(IReadOnlyList<string> keyColumns, List<string> fkColumns) =>
+            keyColumns.Count >= fkColumns.Count
+            && keyColumns.Take(fkColumns.Count).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(fkColumns);
 
-        public override void Visit(AlterTableAddTableElementStatement node) => CheckDefinition(node.SchemaObjectName, node.Definition);
+        public override void Visit(CreateTableStatement node) => CheckDefinition(node.SchemaObjectName, node.Definition, alter: null);
+
+        public override void Visit(AlterTableAddTableElementStatement node) => CheckDefinition(node.SchemaObjectName, node.Definition, node);
 
         // FKs appear table-level (CONSTRAINT FK FOREIGN KEY (cols) ...) or inline on a column (col int REFERENCES T).
-        private void CheckDefinition(SchemaObjectName table, TableDefinition? definition)
+        // Only an ALTER TABLE can find indexes that already exist.
+        private void CheckDefinition(SchemaObjectName table, TableDefinition? definition, AlterTableStatement? alter)
         {
             if (definition is null)
             {
@@ -52,21 +57,23 @@ public sealed class Esg005ForeignKeyWithoutIndex : IMigrationRule
 
             foreach (var fk in definition.TableConstraints.OfType<ForeignKeyConstraintDefinition>())
             {
-                Check(table, fk, fk.Columns.Select(c => c.Value.ToLowerInvariant()).ToList());
+                Check(table, fk, fk.Columns.Select(c => c.Value.ToLowerInvariant()).ToList(), alter);
             }
 
             foreach (var column in definition.ColumnDefinitions)
             {
                 foreach (var fk in column.Constraints.OfType<ForeignKeyConstraintDefinition>())
                 {
-                    Check(table, fk, [column.ColumnIdentifier.Value.ToLowerInvariant()]);
+                    Check(table, fk, [column.ColumnIdentifier.Value.ToLowerInvariant()], alter);
                 }
             }
         }
 
-        private void Check(SchemaObjectName tableName, ForeignKeyConstraintDefinition fk, List<string> columns)
+        private void Check(SchemaObjectName tableName, ForeignKeyConstraintDefinition fk, List<string> columns, AlterTableStatement? alter)
         {
-            if (columns.Count == 0 || IsCovered(MigrationScript.TableName(tableName), columns))
+            if (columns.Count == 0
+                || IsCovered(MigrationScript.TableName(tableName), columns)
+                || (alter is not null && script.DatabaseIndexesAt(tableName, columns, alter).Any(index => StartsWith(index.KeyColumns, columns))))
             {
                 return;
             }

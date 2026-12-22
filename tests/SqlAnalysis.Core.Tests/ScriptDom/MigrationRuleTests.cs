@@ -629,4 +629,88 @@ public sealed class MigrationRuleTests
     public void Esg005_accepts_inline_unique_constraint_added_by_alter_table() =>
         Findings("ALTER TABLE [Orders] ADD [CustomerId] int NULL UNIQUE REFERENCES [Customers] ([Id]);", "ESG005")
             .ShouldBeEmpty();
+
+    // ESG007 ---------------------------------------------------------------
+
+    [Fact]
+    public void Esg007_flags_ef_core_column_rename()
+    {
+        var finding = Findings("BEGIN TRANSACTION;\nEXEC sp_rename N'[Customers].[Name]', N'FullName', 'COLUMN';\nCOMMIT;", "ESG007")
+            .ShouldHaveSingleItem();
+
+        finding.Severity.ShouldBe(Severity.High);
+        finding.LineNumber.ShouldBe(2);
+        finding.Message.ShouldStartWith("Column '[Customers].[Name]' is renamed to 'FullName'");
+    }
+
+    [Theory]
+    [InlineData("EXEC sp_rename N'[Customers]', N'Clients', 'OBJECT';")]
+    [InlineData("EXEC sp_rename N'[Customers]', N'Clients';")]
+    [InlineData("EXEC sys.sp_rename 'dbo.Customers', 'Clients';")]
+    [InlineData("EXEC sp_rename @objname = N'[Customers].[Name]', @newname = N'FullName', @objtype = 'COLUMN';")]
+    [InlineData("EXEC sp_rename @objtype = 'COLUMN', @newname = N'FullName', @objname = N'[Customers].[Name]';")]
+    [InlineData("DECLARE @old nvarchar(200) = N'Customers'; EXEC sp_rename @old, N'Clients';")]
+    [InlineData("IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory]) BEGIN EXEC sp_rename N'[Customers]', N'Clients'; END;")]
+    [InlineData("EXEC(N'EXEC sp_rename N''[Customers]'', N''Clients'';');")]
+    [InlineData("ALTER SCHEMA [sales] TRANSFER [dbo].[Customers];")]
+    [InlineData("ALTER SCHEMA [sales] TRANSFER OBJECT::[dbo].[Customers];")]
+    [InlineData("CREATE TABLE [sales].[T] ([Id] int NULL); EXEC sp_rename N'[dbo].[T]', N'U';")]
+    public void Esg007_flags_other_renames(string sql) => Findings(sql, "ESG007").ShouldHaveSingleItem();
+
+    [Theory]
+    [InlineData("EXEC sp_rename N'[Customers].[IX_Old]', N'IX_New', 'INDEX';")]
+    [InlineData("EXEC sp_rename N'[Customers].[IX_Old]', N'IX_New', N'index';")]
+    [InlineData("EXEC sp_rename @objname = N'dbo.T.S', @newname = N'S2', @objtype = 'STATISTICS';")]
+    [InlineData("CREATE TABLE [T] ([Id] int NULL); EXEC sp_rename N'[T]', N'U';")]
+    [InlineData("CREATE TABLE [dbo].[T] ([Id] int NULL); EXEC sp_rename N'[dbo].[T].[Id]', N'Key', 'COLUMN';")]
+    [InlineData("ALTER SCHEMA [sales] TRANSFER TYPE::[dbo].[Code];")]
+    [InlineData("EXEC dbo.Rename N'Customers', N'Clients';")]
+    public void Esg007_ignores_names_queries_do_not_use(string sql) => Findings(sql, "ESG007").ShouldBeEmpty();
+
+    [Fact]
+    public void Esg007_shortens_overlong_names() =>
+        Findings($"EXEC sp_rename N'[T]', N'{new string('x', 100_000)}';", "ESG007").ShouldHaveSingleItem()
+            .Message.Length.ShouldBeLessThan(600);
+
+    // ESG008 ---------------------------------------------------------------
+
+    [Fact]
+    public void Esg008_flags_max_column_with_default()
+    {
+        var finding = Findings("ALTER TABLE [Orders] ADD [Notes] nvarchar(max) NOT NULL DEFAULT N'';", "ESG008").ShouldHaveSingleItem();
+
+        finding.Severity.ShouldBe(Severity.Medium);
+        finding.LineNumber.ShouldBe(1);
+        finding.Message.ShouldContain("Orders.Notes");
+    }
+
+    [Theory]
+    [InlineData("ALTER TABLE [Orders] ADD [X] varbinary(max) NOT NULL DEFAULT 0x;")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] xml NOT NULL DEFAULT N'';")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] uniqueidentifier NOT NULL DEFAULT (NEWID());")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] uniqueidentifier NOT NULL CONSTRAINT [DF] DEFAULT NEWSEQUENTIALID();")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] uniqueidentifier NOT NULL, CONSTRAINT [DF] DEFAULT NEWID() FOR [X];")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] uniqueidentifier NULL DEFAULT NEWID() WITH VALUES;")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] bit NULL DEFAULT 0 WITH VALUES;")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] uniqueidentifier DEFAULT NEWID() PRIMARY KEY;")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] uniqueidentifier DEFAULT NEWID(), CONSTRAINT [PK] PRIMARY KEY ([X]);")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] int NOT NULL DEFAULT NEXT VALUE FOR [dbo].[Numbers];")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] int NOT NULL DEFAULT dbo.NextCode();")]
+    [InlineData("ALTER TABLE [Orders] ADD [RowVersion] rowversion NOT NULL;")]
+    [InlineData("ALTER TABLE [Orders] ADD [RowVersion] rowversion NULL;")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] int NOT NULL IDENTITY;")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] AS ([Qty] * 2) PERSISTED;")]
+    public void Esg008_flags_columns_written_to_every_row(string sql) => Findings(sql, "ESG008").ShouldHaveSingleItem();
+
+    [Theory]
+    [InlineData("ALTER TABLE [Orders] ADD [X] nvarchar(64) NOT NULL DEFAULT N'';")] // The edition is not known.
+    [InlineData("ALTER TABLE [Orders] ADD [X] datetime2 NOT NULL DEFAULT (GETUTCDATE());")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] datetime2 NOT NULL DEFAULT DATEADD(day, 1, SYSUTCDATETIME());")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] nvarchar(max) NULL;")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] nvarchar(max) NULL DEFAULT N'';")]
+    [InlineData("ALTER TABLE [Orders] ADD [X] nvarchar(max) NOT NULL;")] // ESG001: it fails instead.
+    [InlineData("ALTER TABLE [Orders] ADD [X] AS ([Qty] * 2);")]
+    [InlineData("ALTER TABLE #work ADD [X] uniqueidentifier NOT NULL DEFAULT NEWID();")]
+    [InlineData("CREATE TABLE [T] ([Id] int NULL); ALTER TABLE [T] ADD [X] nvarchar(max) NOT NULL DEFAULT N'';")]
+    public void Esg008_ignores_metadata_only_columns(string sql) => Findings(sql, "ESG008").ShouldBeEmpty();
 }

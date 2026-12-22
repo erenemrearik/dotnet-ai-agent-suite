@@ -29,6 +29,7 @@ public static class EfSqlGuardServer
         services.AddSingleton<IShowPlanSummarizer, ShowPlanSummarizer>();
         services.AddSingleton<IShowPlanXmlFetcher, ConfiguredShowPlanFetcher>();
         services.AddSingleton<ISchemaInspector, ConfiguredSchemaInspector>();
+        services.AddSingleton<IMigrationDatabaseReader, ConfiguredMigrationDatabaseReader>();
         return services;
     }
 

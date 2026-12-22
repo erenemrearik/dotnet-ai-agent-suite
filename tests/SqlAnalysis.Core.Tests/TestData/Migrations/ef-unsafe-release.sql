@@ -10,6 +10,10 @@ CREATE INDEX [IX_Orders_CreatedAt] ON [Orders] ([CreatedAt]);
 ALTER TABLE [Orders] ADD CONSTRAINT [FK_Orders_Warehouses_WarehouseId]
     FOREIGN KEY ([WarehouseId]) REFERENCES [Warehouses] ([Id]);
 
+EXEC sp_rename N'[Customers].[Phone]', N'PhoneNumber', 'COLUMN';
+
+ALTER TABLE [Orders] ADD [RowVersion] rowversion NOT NULL;
+
 UPDATE [Orders] SET [TrackingCode] = CONCAT(N'TRK-', [Id]);
 
 INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])

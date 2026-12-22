@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SqlAnalysis.Core.Models;
 
 /// <summary>How much a finding matters. Ordered from least to most severe.</summary>
@@ -26,7 +28,11 @@ public sealed record MigrationFinding(
 /// <param name="IsSafeForZeroDowntime">False when any finding is <see cref="Severity.Medium"/> or worse.</param>
 /// <param name="Findings">Findings ordered by line, capped at the configured maximum.</param>
 /// <param name="Truncated">True when findings were dropped to respect the cap.</param>
+/// <param name="DatabaseNote">
+/// How a configured database was used in the audit, or why it was not; null when none was needed.
+/// </param>
 public sealed record MigrationAuditResult(
     bool IsSafeForZeroDowntime,
     IReadOnlyList<MigrationFinding> Findings,
-    bool Truncated);
+    bool Truncated,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DatabaseNote = null);

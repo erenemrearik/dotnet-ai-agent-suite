@@ -1,5 +1,5 @@
 -- expect: none
--- gap: On Standard and Express the same ADD rewrites every row under a schema-modification lock (20,019 log records for 20,000 rows on Express); the audit does not know the edition.
+-- gap: On Standard and Express the same ADD rewrites every row under a schema-modification lock (20,019 log records for 20,000 rows on Express); the audit reports it (ESG008) only when a database is connected, because the script does not show the edition.
 -- why: On Enterprise and Developer editions, adding a NOT NULL column with a constant default only stores the default in metadata (21 log records for 20,000 rows on SQL Server 2025 Developer).
 
 BEGIN TRANSACTION;

@@ -5,6 +5,7 @@ using BrokenShop.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using SqlAnalysis.Core.ExecutionPlan;
 using SqlAnalysis.Core.Models;
+using SqlAnalysis.Core.Schema;
 using SqlAnalysis.Core.ScriptDom;
 using SqlAnalysis.Core.Tests;
 
@@ -20,8 +21,11 @@ var requireServer = args.Contains("--require-server");
 var evals = Cases.FindEvalsDirectory();
 var results = new List<CaseResult>();
 
+var connectedResults = new List<CaseResult>();
+
 var analyzer = new MigrationSafetyAnalyzer();
-foreach (var c in Cases.Load(Path.Combine(evals, "migrations")))
+var migrationCases = Cases.Load(Path.Combine(evals, "migrations"));
+foreach (var c in migrationCases)
 {
     var found = analyzer.Audit(c.Sql).Findings.Select(f => f.RuleId).ToHashSet(StringComparer.Ordinal);
     results.Add(CaseResult.Score(c, found));
@@ -52,10 +56,25 @@ else
         var summary = summarizer.Summarize(await fetcher.FetchAsync(c.Sql));
         results.Add(CaseResult.Score(c, Labels.Of(summary)));
     }
+
+    // Score migration cases again with the database they run on. The declared gaps are about what
+    // the script alone cannot show, so here the audit must match the labels exactly.
+    foreach (var c in migrationCases.Where(c => c.Given is not null))
+    {
+        await using var before = await TestDatabase.CreateAsync(master, "EfSqlGuardEvals");
+        await TestSqlServer.ExecuteAsync(before.ConnectionString, c.Given!);
+        var schema = await new MigrationDatabaseReader(before.ConnectionString)
+            .ReadAsync(MigrationSafetyAnalyzer.FindAlteredTables(c.Sql));
+        var found = analyzer.Audit(c.Sql, new MigrationAuditOptions { Database = schema })
+            .Findings.Select(f => f.RuleId).ToHashSet(StringComparer.Ordinal);
+        connectedResults.Add(CaseResult.Score(
+            c with { KnownFalsePositives = new HashSet<string>(), KnownFalseNegatives = new HashSet<string>() }, found));
+    }
 }
 
 Console.Write(Report.Markdown(results, master is null ? queryCases.Count : 0, skipReason));
-return results.Any(r => r.Unexpected.Count > 0) ? 1 : 0;
+Console.Write(Report.Connected(results, connectedResults));
+return results.Concat(connectedResults).Any(r => r.Unexpected.Count > 0) ? 1 : 0;
 
 /// <summary>One labelled case: the SQL and what a correct tool reports for it.</summary>
 internal sealed record Case(
@@ -65,7 +84,8 @@ internal sealed record Case(
     IReadOnlySet<string> KnownFalsePositives,
     IReadOnlySet<string> KnownFalseNegatives,
     string Why,
-    string? Gap);
+    string? Gap,
+    string? Given);
 
 internal static partial class Cases
 {
@@ -87,7 +107,8 @@ internal static partial class Cases
     /// <summary>
     /// Reads <c>*.sql</c> files whose leading comment lines are <c>-- expect: a, b</c> (or
     /// <c>none</c>), optionally <c>-- known-false-positive:</c>, <c>-- known-false-negative:</c> and
-    /// <c>-- gap:</c>, and <c>-- why:</c>.
+    /// <c>-- gap:</c>, <c>-- given:</c> (T-SQL for the database before the migration), and
+    /// <c>-- why:</c>.
     /// </summary>
     public static List<Case> Load(string directory)
     {
@@ -113,7 +134,8 @@ internal static partial class Cases
                 Set(header.GetValueOrDefault("known-false-positive")),
                 Set(header.GetValueOrDefault("known-false-negative")),
                 why,
-                header.GetValueOrDefault("gap")));
+                header.GetValueOrDefault("gap"),
+                header.GetValueOrDefault("given")));
         }
 
         return cases;
@@ -233,6 +255,33 @@ internal static class Report
         AppendList(md, "Unexpected differences", results
             .Where(r => r.Unexpected.Count > 0)
             .Select(r => $"`{r.Case.Name}`: {string.Join("; ", r.Unexpected)} (found: {Labels(r.Found)})"));
+        return md.ToString();
+    }
+
+    /// <summary>The cases scored a second time against the database they run on.</summary>
+    public static string Connected(List<CaseResult> scriptOnly, List<CaseResult> connected)
+    {
+        if (connected.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var md = new StringBuilder();
+        md.AppendLine();
+        md.AppendLine("### With the database connected");
+        md.AppendLine();
+        md.AppendLine(Invariant(
+            $"{connected.Count} migration cases were audited again with the schema they run on: {connected.Count(r => r.Unexpected.Count == 0)} match their labels exactly."));
+        md.AppendLine();
+        md.AppendLine("| Case | Expected | Script only | With the database |");
+        md.AppendLine("| --- | --- | --- | --- |");
+        foreach (var r in connected)
+        {
+            var alone = scriptOnly.Single(s => s.Case.Name == r.Case.Name);
+            md.AppendLine(Invariant(
+                $"| `{r.Case.Name}` | {Labels(r.Case.Expected)} | {Labels(alone.Found)} | {Labels(r.Found)}{(r.Unexpected.Count > 0 ? " (unexpected)" : "")} |"));
+        }
+
         return md.ToString();
     }
 

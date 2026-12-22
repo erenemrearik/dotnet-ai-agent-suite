@@ -79,7 +79,7 @@ public sealed class ServerTests
         var audit = Json(result);
         audit.GetProperty("isSafeForZeroDowntime").GetBoolean().ShouldBeFalse();
         var findings = audit.GetProperty("findings").EnumerateArray().ToList();
-        findings.Select(f => f.GetProperty("ruleId").GetString()).Distinct().Count().ShouldBe(6);
+        findings.Select(f => f.GetProperty("ruleId").GetString()).Distinct().Count().ShouldBe(8);
         findings.ShouldContain(f => f.GetProperty("severity").GetString() == "Critical");
     }
 

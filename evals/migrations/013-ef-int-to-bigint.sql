@@ -1,4 +1,5 @@
 -- expect: ESG003
+-- given: CREATE TABLE [OrderLines] ([Id] int NOT NULL PRIMARY KEY, [Quantity] int NOT NULL);
 -- why: int to bigint rewrites every row under a schema-modification lock (20,017 log records for 20,000 rows).
 
 BEGIN TRANSACTION;

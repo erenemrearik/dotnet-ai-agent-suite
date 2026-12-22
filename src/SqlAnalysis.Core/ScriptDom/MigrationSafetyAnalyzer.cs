@@ -41,10 +41,12 @@ public sealed class MigrationSafetyAnalyzer : IMigrationSafetyAnalyzer
         new Esg004CreateIndexWithoutOnline(),
         new Esg005ForeignKeyWithoutIndex(),
         new Esg006UnbatchedDmlInTransaction(),
+        new Esg007RenameTableOrColumn(),
+        new Esg008AddColumnRewritesRows(),
     ];
 
     /// <summary>How deep EXEC('...EXEC(...)...') nesting is followed before giving up.</summary>
-    private const int MaxDynamicSqlDepth = 3;
+    internal const int MaxDynamicSqlDepth = 3;
 
     public MigrationAuditResult Audit(string migrationSql, MigrationAuditOptions? options = null)
     {
@@ -53,6 +55,52 @@ public sealed class MigrationSafetyAnalyzer : IMigrationSafetyAnalyzer
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxFindings);
 
         return Summarise(Analyse(migrationSql, options, depth: 0), options.MaxFindings);
+    }
+
+    /// <summary>
+    /// Bare names of the existing tables whose current state can change the audit of this script:
+    /// those it alters, also inside constant dynamic SQL. Empty when there are none or the script
+    /// does not parse. Spellings that differ only by case are kept apart, because on a
+    /// case-sensitive database they are different tables.
+    /// </summary>
+    public static IReadOnlyCollection<string> FindAlteredTables(string migrationSql)
+    {
+        ArgumentNullException.ThrowIfNull(migrationSql);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        TryParse(migrationSql)?.Accept(new AlteredTables(names, depth: 0));
+        return names;
+    }
+
+    /// <summary>The parsed script, or null when it has syntax errors.</summary>
+    internal static TSqlScript? TryParse(string sql)
+    {
+        var parser = new TSql170Parser(initialQuotedIdentifiers: true);
+        using var reader = new StringReader(sql);
+        var fragment = parser.Parse(reader, out var errors);
+        return errors.Count == 0 ? (TSqlScript)fragment : null;
+    }
+
+    private sealed class AlteredTables(HashSet<string> names, int depth) : MigrationScriptVisitor
+    {
+        public override void Visit(AlterTableAlterColumnStatement node) => Add(node.SchemaObjectName);
+
+        public override void Visit(AlterTableAddTableElementStatement node) => Add(node.SchemaObjectName);
+
+        public override void Visit(ExecuteStatement node)
+        {
+            if (depth < MaxDynamicSqlDepth && DynamicSqlFinder.ConstantSql(node) is { } sql)
+            {
+                TryParse(sql)?.Accept(new AlteredTables(names, depth + 1));
+            }
+        }
+
+        private void Add(SchemaObjectName name)
+        {
+            if (!MigrationScript.IsTemporary(name))
+            {
+                names.Add(name.BaseIdentifier.Value);
+            }
+        }
     }
 
     private List<MigrationFinding> Analyse(string sql, MigrationAuditOptions options, int depth)
@@ -79,7 +127,13 @@ public sealed class MigrationSafetyAnalyzer : IMigrationSafetyAnalyzer
                 continue;
             }
 
-            var innerOptions = options with { AssumeImplicitTransaction = dynamic.InTransaction };
+            // The inner SQL is analysed on its own, so statements before the EXEC that change a table
+            // are not visible to it: keep the edition, but trust no existing table.
+            var innerOptions = options with
+            {
+                AssumeImplicitTransaction = dynamic.InTransaction,
+                Database = options.Database is { } database ? database with { Tables = [] } : null,
+            };
             findings.AddRange(Analyse(dynamic.Sql, innerOptions, depth + 1)
                 .Select(f => f with { LineNumber = dynamic.Line + f.LineNumber - 1 }));
         }

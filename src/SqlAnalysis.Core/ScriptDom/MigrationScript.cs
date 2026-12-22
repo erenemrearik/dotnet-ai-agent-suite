@@ -1,4 +1,5 @@
 using Microsoft.SqlServer.TransactSql.ScriptDom;
+using SqlAnalysis.Core.Schema;
 
 namespace SqlAnalysis.Core.ScriptDom;
 
@@ -13,6 +14,11 @@ public sealed record MigrationAuditOptions
     /// <c>BEGIN TRANSACTION</c> (true for <c>dotnet ef database update</c>, which wraps each migration).
     /// </summary>
     public bool AssumeImplicitTransaction { get; init; }
+
+    /// <summary>
+    /// The current state of the database the script will run on, or null to judge the script alone.
+    /// </summary>
+    public MigrationDatabase? Database { get; init; }
 
     public static MigrationAuditOptions Default { get; } = new();
 }
@@ -41,6 +47,7 @@ public sealed class MigrationScript
 {
     private readonly Dictionary<string, List<TableFacts>> _tables;
     private readonly List<int> _useStatements;
+    private readonly SchemaChanges _changes;
 
     private MigrationScript(TSqlScript script, MigrationAuditOptions options, FactCollector facts)
     {
@@ -49,6 +56,7 @@ public sealed class MigrationScript
         _tables = facts.HasRollbackOrGoto ? [] : facts.Tables;
         _useStatements = facts.UseStatements;
         IndexesCreatedInScript = facts.Indexes;
+        _changes = SchemaChanges.Find(script);
     }
 
     public TSqlScript Script { get; }
@@ -98,6 +106,37 @@ public sealed class MigrationScript
                 && !DatabaseChangedBetween(facts.CreatedAt, offset))
             : null;
     }
+
+    /// <summary>
+    /// The existing table <paramref name="table"/> names when <paramref name="at"/> runs, or null when
+    /// no database was read or an earlier statement may have changed what the name means.
+    /// </summary>
+    public DatabaseTable? DatabaseTableAt(SchemaObjectName table, TSqlFragment at)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(at);
+        return Options.Database is { } database && _changes.TableIsUntouched(table, at.StartOffset)
+            ? database.Find(table)
+            : null;
+    }
+
+    /// <summary>The existing column, or null when it is unknown or an earlier statement may have changed it.</summary>
+    public DatabaseColumn? DatabaseColumnAt(SchemaObjectName table, string column, TSqlFragment at) =>
+        DatabaseTableAt(table, at) is { IsPlainRowstore: true } existing
+        && _changes.ColumnIsUntouched(table, column, at.StartOffset)
+            ? existing.FindColumn(column)
+            : null;
+
+    /// <summary>
+    /// Existing indexes of <paramref name="table"/> that the script does not drop or disable anywhere.
+    /// Empty when one of <paramref name="columns"/> is missing, is added by the script or, on a case-sensitive database, could
+    /// mean two columns, because key columns are compared ignoring case.
+    /// </summary>
+    public IEnumerable<DatabaseIndex> DatabaseIndexesAt(SchemaObjectName table, IEnumerable<string> columns, TSqlFragment at) =>
+        DatabaseTableAt(table, at) is { } existing
+        && columns.All(column => existing.FindColumn(column) is not null && !_changes.AddsColumn(table, column))
+            ? existing.Indexes.Where(index => _changes.KeepsIndex(existing.Name, index))
+            : [];
 
     private static string Qualifiers(SchemaObjectName name) =>
         $"{name.ServerIdentifier?.Value}.{name.DatabaseIdentifier?.Value}.{name.SchemaIdentifier?.Value}";

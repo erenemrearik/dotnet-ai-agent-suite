@@ -1,5 +1,6 @@
 -- expect: none
 -- known-false-positive: ESG003
+-- given: CREATE TABLE [Products] ([Id] int NOT NULL PRIMARY KEY, [Name] nvarchar(200) NOT NULL DEFAULT N'');
 -- why: EF Core's default-constraint drop changes no data, and widening nvarchar changes only metadata (9 log records for 20,000 rows).
 
 BEGIN TRANSACTION;
