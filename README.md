@@ -12,6 +12,8 @@ The migration audit runs locally without a database connection.
 [![EF SQL Guard on Glama](https://glama.ai/mcp/servers/erenemrearik/dotnet-ai-agent-suite/badges/score.svg)](https://glama.ai/mcp/servers/erenemrearik/dotnet-ai-agent-suite)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-erenemrearik-dotnet-ai-agent-suite-0095fbf9/badge.svg)](https://www.tensorblock.co/mcp/servers/github-erenemrearik-dotnet-ai-agent-suite-0095fbf9)
+
 ![EF SQL Guard flags a risky migration and summarises two estimated query plans](docs/demo.gif)
 
 ## Quick start
