@@ -2,6 +2,8 @@
 
 <!-- mcp-name: io.github.erenemrearik/ef-sql-guard -->
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-erenemrearik-dotnet-ai-agent-suite-0095fbf9/badge.svg)](https://www.tensorblock.co/mcp/servers/github-erenemrearik-dotnet-ai-agent-suite-0095fbf9)
+
 A local (stdio) MCP server that lets AI agents check EF Core work against SQL Server without
 applying migrations or executing submitted queries. All tools are read-only.
 
