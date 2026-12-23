@@ -7,6 +7,8 @@ the API.
 
 ## [Unreleased]
 
+## [0.1.0-preview.4] - 2026-12-24
+
 ### Added
 
 - `audit_ef_migration` uses the database in `EF_SQL_GUARD_CONNECTION`, when one is set, to read
@@ -18,7 +20,8 @@ the API.
   which breaks the application version that is still running.
 - `ESG008` (Medium): an added column that is written to every existing row: `rowversion`,
   `IDENTITY`, persisted computed columns, and defaults on `max`, `xml` and CLR types, from
-  `NEWID()` or `WITH VALUES` on a nullable column. With a database on Standard, Web or Express edition, any `NOT NULL` default.
+  `NEWID()` or `WITH VALUES` on a nullable column. With a database on Standard, Web or Express
+  edition, any `NOT NULL` default.
 
 ### Changed
 
@@ -98,7 +101,8 @@ migrations and queries against SQL Server.
   The audit does not report this yet.
 - A query plan shows one query at a time, so N+1 loops have to be found in the C# code.
 
-[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.3...HEAD
+[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.4...HEAD
+[0.1.0-preview.4]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.3...v0.1.0-preview.4
 [0.1.0-preview.3]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.2...v0.1.0-preview.3
 [0.1.0-preview.2]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.1...v0.1.0-preview.2
 [0.1.0-preview.1]: https://github.com/erenemrearik/dotnet-ai-agent-suite/releases/tag/v0.1.0-preview.1

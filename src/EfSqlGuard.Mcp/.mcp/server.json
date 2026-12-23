@@ -3,7 +3,7 @@
   "name": "io.github.erenemrearik/ef-sql-guard",
   "title": "EF SQL Guard",
   "description": "Checks EF Core migration scripts and the estimated plans of EF Core queries on SQL Server.",
-  "version": "0.1.0-preview.3",
+  "version": "0.1.0-preview.4",
   "websiteUrl": "https://github.com/erenemrearik/dotnet-ai-agent-suite",
   "repository": {
     "url": "https://github.com/erenemrearik/dotnet-ai-agent-suite",
@@ -14,7 +14,7 @@
       "registryType": "nuget",
       "registryBaseUrl": "https://api.nuget.org/v3/index.json",
       "identifier": "EfSqlGuard.Mcp",
-      "version": "0.1.0-preview.3",
+      "version": "0.1.0-preview.4",
       "transport": {
         "type": "stdio"
       },
@@ -22,7 +22,7 @@
       "environmentVariables": [
         {
           "name": "EF_SQL_GUARD_CONNECTION",
-          "description": "Optional SQL Server connection string for analyze_ef_query and inspect_schema_safe. Use a login with only db_datareader and SHOWPLAN on a non-production database.",
+          "description": "Optional SQL Server connection string for analyze_ef_query and inspect_schema_safe; audit_ef_migration also reads the current schema with it. Use a login with only db_datareader and SHOWPLAN on a non-production database.",
           "isRequired": false,
           "isSecret": true
         }
