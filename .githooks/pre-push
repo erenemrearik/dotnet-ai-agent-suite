@@ -45,15 +45,26 @@ scratch_git init -q --template= "$scratch/match" || fail_closed "could not creat
 # Match case as this repository does, not as the temporary folder's filesystem would.
 ignore_case=$(git config --type=bool --get core.ignoreCase) || ignore_case=false
 
+# Commits on the remote's branches are already published, so stopping them again protects nothing
+# (they can be another author's, or merges made on the website). The remote itself is asked:
+# remote-tracking refs may be stale or belong to a different repository than the one being pushed to.
+published=
+if heads=$(git ls-remote --heads -- "$2" 2> /dev/null < /dev/null); then
+  for id in $(printf '%s\n' "$heads" | cut -f 1); do
+    # A commit this clone does not have cannot exclude anything.
+    git cat-file -e "$id^{commit}" 2> /dev/null && published="$published $id"
+  done
+else
+  echo "pre-push: could not list the remote's branches; checking the whole history of new refs." >&2
+fi
+
 while read -r local_ref local_sha remote_ref remote_sha; do
   is_zero "$local_sha" && continue
 
-  # A new ref gets its whole history checked: remote-tracking refs may be stale or belong to a
-  # different repository than the one being pushed to.
   if is_zero "$remote_sha"; then
-    set -- "$local_sha"
+    set -- "$local_sha" --not $published
   else
-    set -- "$remote_sha..$local_sha"
+    set -- "$remote_sha..$local_sha" --not $published
   fi
   git rev-list --quiet "$@" 2> /dev/null || fail_closed "could not list the outgoing commits of $local_ref"
 

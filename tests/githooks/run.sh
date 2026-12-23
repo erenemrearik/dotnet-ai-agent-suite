@@ -98,6 +98,18 @@ git update-ref refs/remotes/origin/stale HEAD
 echo more >> README.md && git commit -qam "docs: on top"
 expect 1 "pre-push: a stale tracking ref does not hide history of a new ref" pre_push refs/heads/stale "$(git rev-parse HEAD)" refs/heads/stale "$Z"
 
+# Someone else's commit that is already on the remote.
+branch published
+echo more >> README.md && git -c user.email=other@example.com commit -qam "docs: from a contributor"
+theirs=$(git rev-parse HEAD)
+expect 1 "pre-push: a foreign email that is not on the remote yet" pre_push refs/tags/v0 "$theirs" refs/tags/v0 "$Z"
+git push -q origin "$theirs:refs/heads/published"
+expect 0 "pre-push: a new tag on a commit the remote already has" pre_push refs/tags/v0 "$theirs" refs/tags/v0 "$Z"
+expect 1 "pre-push: an unreachable remote gets the whole history checked" \
+  sh -c "echo 'refs/tags/v0 $theirs refs/tags/v0 $Z' | sh '$hooks/pre-push' origin '$tmp/missing.git'"
+echo more >> README.md && git -c user.email=other@example.com commit -qam "docs: on top"
+expect 1 "pre-push: a new commit on top of a published one" pre_push refs/tags/v0 "$(git rev-parse HEAD)" refs/tags/v0 "$Z"
+
 branch replaced
 echo more >> README.md && echo secret > secret.txt && git add README.md && git add -f secret.txt && git commit -qm "docs: private"
 private=$(git rev-parse HEAD)
