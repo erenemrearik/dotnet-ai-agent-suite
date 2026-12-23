@@ -7,6 +7,14 @@ the API.
 
 ## [Unreleased]
 
+### Fixed
+
+- `ESG001` and `ESG008` treat an added column without `NULL` or `NOT NULL` as `NOT NULL` when the
+  script changes that default, for example with `SET ANSI_NULL_DFLT_OFF ON`. `ESG001` also reports
+  an added primary key column without a default.
+- With a database in a Turkish or Azeri collation, where `i` and `I` are different letters, the
+  audit no longer mistakes one table or column for another.
+
 ## [0.1.0-preview.4] - 2026-12-24
 
 ### Added

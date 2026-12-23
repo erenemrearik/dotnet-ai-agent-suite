@@ -132,6 +132,7 @@ public sealed class MigrationSafetyAnalyzer : IMigrationSafetyAnalyzer
             var innerOptions = options with
             {
                 AssumeImplicitTransaction = dynamic.InTransaction,
+                AddsNotNullByDefault = script.AddsNotNullByDefault,
                 Database = options.Database is { } database ? database with { Tables = [] } : null,
             };
             findings.AddRange(Analyse(dynamic.Sql, innerOptions, depth + 1)

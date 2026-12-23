@@ -57,14 +57,14 @@ public sealed class Esg005ForeignKeyWithoutIndex : IMigrationRule
 
             foreach (var fk in definition.TableConstraints.OfType<ForeignKeyConstraintDefinition>())
             {
-                Check(table, fk, fk.Columns.Select(c => c.Value.ToLowerInvariant()).ToList(), alter);
+                Check(table, fk, fk.Columns.Select(c => c.Value).ToList(), alter);
             }
 
             foreach (var column in definition.ColumnDefinitions)
             {
                 foreach (var fk in column.Constraints.OfType<ForeignKeyConstraintDefinition>())
                 {
-                    Check(table, fk, [column.ColumnIdentifier.Value.ToLowerInvariant()], alter);
+                    Check(table, fk, [column.ColumnIdentifier.Value], alter);
                 }
             }
         }
@@ -73,7 +73,7 @@ public sealed class Esg005ForeignKeyWithoutIndex : IMigrationRule
         {
             if (columns.Count == 0
                 || IsCovered(MigrationScript.TableName(tableName), columns)
-                || (alter is not null && script.DatabaseIndexesAt(tableName, columns, alter).Any(index => StartsWith(index.KeyColumns, columns))))
+                || (alter is not null && script.HasDatabaseIndexOn(tableName, columns, alter)))
             {
                 return;
             }

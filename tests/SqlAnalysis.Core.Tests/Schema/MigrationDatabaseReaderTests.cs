@@ -20,10 +20,10 @@ public sealed class MigrationDatabaseReaderTests(SqlServerFixture server) : ICla
         var customers = database.Tables.ShouldHaveSingleItem();
         customers.Schema.ShouldBe("shop");
         customers.IsPlainRowstore.ShouldBeTrue();
-        customers.FindColumn("email").ShouldBe(
+        customers.FindColumn("email", database.Collation).ShouldBe(
             new DatabaseColumn("Email", "nvarchar", 400, 0, 0, database.Collation, IsNullable: false, IsIndexed: true));
-        customers.FindColumn("Id").ShouldNotBeNull().IsKey.ShouldBeTrue();
-        customers.FindColumn("Deleted").ShouldNotBeNull().IsIndexed.ShouldBeFalse();
+        customers.FindColumn("Id", database.Collation).ShouldNotBeNull().IsKey.ShouldBeTrue();
+        customers.FindColumn("Deleted", database.Collation).ShouldNotBeNull().IsIndexed.ShouldBeFalse();
     }
 
     [Fact]

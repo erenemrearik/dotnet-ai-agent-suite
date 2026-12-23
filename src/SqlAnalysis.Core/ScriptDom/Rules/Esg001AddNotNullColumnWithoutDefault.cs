@@ -59,7 +59,7 @@ public sealed class Esg001AddNotNullColumnWithoutDefault : IMigrationRule
 
             foreach (var column in node.Definition.ColumnDefinitions)
             {
-                var isNotNull = column.Constraints.OfType<NullableConstraintDefinition>().Any(c => !c.Nullable);
+                var isNotNull = script.IsAddedNotNull(column, node.Definition);
                 var fillsItself = FillsRows(column.DefaultConstraint)
                     || tableLevelDefaults.Contains(column.ColumnIdentifier.Value)
                     || column.IdentityOptions is not null

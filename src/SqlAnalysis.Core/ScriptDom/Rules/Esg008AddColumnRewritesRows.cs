@@ -84,11 +84,8 @@ public sealed class Esg008AddColumnRewritesRows : IMigrationRule
                 .FirstOrDefault(d => string.Equals(d.Column?.Value, column.ColumnIdentifier.Value, StringComparison.OrdinalIgnoreCase));
 
             // A nullable column stays NULL in existing rows unless WITH VALUES is given. A NOT NULL
-            // column without a value fails instead, which ESG001 reports. A primary key implies NOT NULL.
-            var isNotNull = column.Constraints.OfType<NullableConstraintDefinition>().Any(c => !c.Nullable)
-                || column.Constraints.OfType<UniqueConstraintDefinition>().Any(c => c.IsPrimaryKey)
-                || definition.TableConstraints.OfType<UniqueConstraintDefinition>().Any(c => c.IsPrimaryKey
-                    && c.Columns.Any(k => string.Equals(MigrationScript.ColumnName(k.Column), column.ColumnIdentifier.Value, StringComparison.OrdinalIgnoreCase)));
+            // column without a value fails instead, which ESG001 reports.
+            var isNotNull = script.IsAddedNotNull(column, definition);
             if (constraint?.Expression is null || IsNull(constraint.Expression) || !(isNotNull || constraint.WithValues))
             {
                 return null;

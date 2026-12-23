@@ -160,7 +160,7 @@ public sealed class SchemaAwareAuditTests
     [Fact]
     public void Tables_that_differ_only_by_case_are_not_trusted()
     {
-        var narrow = Orders with { Name = "orders", Columns = [Orders.FindColumn("Name")! with { MaxLength = 1000 }] };
+        var narrow = Orders with { Name = "orders", Columns = [Orders.FindColumn("Name", Collation)! with { MaxLength = 1000 }] };
 
         Findings("ALTER TABLE [orders] ALTER COLUMN [Name] nvarchar(200) NOT NULL;", "ESG003", Database with { Tables = [Orders, narrow] })
             .ShouldHaveSingleItem();
@@ -182,6 +182,23 @@ public sealed class SchemaAwareAuditTests
     public void Nested_dynamic_sql_gets_no_table_facts() =>
         Findings("EXEC(N'ALTER TABLE [Orders] ALTER COLUMN [Name] nvarchar(200) NOT NULL;');", "ESG003").ShouldHaveSingleItem();
 
+    [Theory]
+    [InlineData("Turkish_CI_AS", 1)]
+    [InlineData("Azeri_Latin_100_CI_AS", 1)]
+    [InlineData(null, 1)]
+    [InlineData(Collation, 0)]
+    public void Names_that_differ_by_the_case_of_i_match_only_where_i_has_one_upper_case(string? collation, int findings)
+    {
+        var column = new DatabaseColumn("Title", "nvarchar", 200, 0, 0, collation, IsNullable: false);
+        var database = new MigrationDatabase(true, collation, [Orders with { Name = "Items", Columns = [column] }]);
+
+        Findings("ALTER TABLE [Items] ALTER COLUMN [TITLE] nvarchar(200) NOT NULL;", "ESG003", database).Count.ShouldBe(findings);
+        Findings("ALTER TABLE [items] ALTER COLUMN [Title] nvarchar(200) NOT NULL;", "ESG003", database).Count.ShouldBe(findings);
+        Findings("ALTER TABLE [Items] ALTER COLUMN [Title] nvarchar(200) NOT NULL;", "ESG003", database).ShouldBeEmpty();
+        Findings("ALTER TABLE [ITems] ALTER COLUMN [Title] nvarchar(200) NOT NULL;", "ESG003", database).ShouldBeEmpty();
+        Findings("ALTER TABLE [Items] ALTER COLUMN [tiTLE] nvarchar(200) NOT NULL;", "ESG003", database).ShouldBeEmpty();
+    }
+
     // ESG005 ---------------------------------------------------------------
 
     private const string CustomerForeignKey =
@@ -189,6 +206,17 @@ public sealed class SchemaAwareAuditTests
 
     [Fact]
     public void An_existing_index_supports_a_new_foreign_key() => Findings(CustomerForeignKey, "ESG005").ShouldBeEmpty();
+
+    [Theory]
+    [InlineData("Turkish_CI_AS", "CustomerId", 0)]
+    [InlineData("Turkish_CI_AS", "CUSTOMERID", 0)]
+    [InlineData("Turkish_CI_AS", "customerid", 1)]
+    [InlineData(Collation, "customerid", 0)]
+    public void An_existing_index_is_found_by_the_name_the_collation_gives(string collation, string column, int findings) =>
+        Findings(
+            CustomerForeignKey.Replace("CustomerId", column, StringComparison.Ordinal),
+            "ESG005",
+            Database with { Collation = collation }).Count.ShouldBe(findings);
 
     [Theory]
     [InlineData("DROP INDEX [IX_Orders_CustomerId] ON [Orders];", "")]
@@ -232,7 +260,7 @@ public sealed class SchemaAwareAuditTests
     [Fact]
     public void An_index_on_a_column_that_differs_only_by_case_is_not_trusted()
     {
-        var twoColumns = Orders with { Columns = [.. Orders.Columns, Orders.FindColumn("CustomerId")! with { Name = "customerid" }] };
+        var twoColumns = Orders with { Columns = [.. Orders.Columns, Orders.FindColumn("CustomerId", Collation)! with { Name = "customerid" }] };
 
         Findings(CustomerForeignKey, "ESG005", Database with { Tables = [twoColumns] }).ShouldHaveSingleItem();
     }

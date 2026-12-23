@@ -713,4 +713,36 @@ public sealed class MigrationRuleTests
     [InlineData("ALTER TABLE #work ADD [X] uniqueidentifier NOT NULL DEFAULT NEWID();")]
     [InlineData("CREATE TABLE [T] ([Id] int NULL); ALTER TABLE [T] ADD [X] nvarchar(max) NOT NULL DEFAULT N'';")]
     public void Esg008_ignores_metadata_only_columns(string sql) => Findings(sql, "ESG008").ShouldBeEmpty();
+
+    // Columns without NULL or NOT NULL --------------------------------------
+
+    [Theory]
+    [InlineData("SET ANSI_NULL_DFLT_OFF ON;")]
+    [InlineData("SET ANSI_NULL_DFLT_ON OFF;")]
+    [InlineData("SET ANSI_DEFAULTS OFF;")]
+    [InlineData("SET ANSI_NULLS, ANSI_NULL_DFLT_OFF ON;")]
+    public void A_session_setting_can_make_added_columns_not_null(string setting)
+    {
+        const string withDefault = "ALTER TABLE [Orders] ADD [X] nvarchar(max) DEFAULT N'';";
+        const string withoutDefault = "ALTER TABLE [Orders] ADD [X] int;";
+
+        Findings(withDefault, "ESG008").ShouldBeEmpty();
+        Findings($"{setting}\n{withDefault}", "ESG008").ShouldHaveSingleItem();
+        Findings($"{setting}\nEXEC(N'{withDefault.Replace("'", "''", StringComparison.Ordinal)}');", "ESG008").ShouldHaveSingleItem();
+        Findings(withoutDefault, "ESG001").ShouldBeEmpty();
+        Findings($"{setting}\n{withoutDefault}", "ESG001").ShouldHaveSingleItem();
+        Findings($"{setting}\n{withoutDefault}", "ESG008").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("SET ANSI_NULL_DFLT_ON ON; ALTER TABLE [Orders] ADD [X] int;")]
+    [InlineData("SET ANSI_NULL_DFLT_OFF OFF; ALTER TABLE [Orders] ADD [X] int;")]
+    [InlineData("SET ANSI_NULL_DFLT_OFF ON; ALTER TABLE [Orders] ADD [X] int NULL;")]
+    [InlineData("ALTER TABLE [Orders] ADD [i] int NULL, [I] int IDENTITY, CONSTRAINT [PK] PRIMARY KEY ([I]);")]
+    public void Other_settings_and_explicit_null_keep_added_columns_nullable(string sql) =>
+        Findings(sql, "ESG001").ShouldBeEmpty();
+
+    [Fact]
+    public void Esg001_flags_a_primary_key_column_without_a_default() =>
+        Findings("ALTER TABLE [Orders] ADD [Id] int CONSTRAINT [PK] PRIMARY KEY;", "ESG001").ShouldHaveSingleItem();
 }

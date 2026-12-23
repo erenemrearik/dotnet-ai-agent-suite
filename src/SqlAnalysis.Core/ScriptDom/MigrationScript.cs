@@ -20,6 +20,9 @@ public sealed record MigrationAuditOptions
     /// </summary>
     public MigrationDatabase? Database { get; init; }
 
+    /// <summary>For SQL inside EXEC: the outer script may have made added columns NOT NULL by default.</summary>
+    internal bool AddsNotNullByDefault { get; init; }
+
     public static MigrationAuditOptions Default { get; } = new();
 }
 
@@ -47,7 +50,9 @@ public sealed class MigrationScript
 {
     private readonly Dictionary<string, List<TableFacts>> _tables;
     private readonly List<int> _useStatements;
-    private readonly SchemaChanges _changes;
+
+    // Null when no existing table is known: nothing then asks whether a fact still holds.
+    private readonly SchemaChanges? _changes;
 
     private MigrationScript(TSqlScript script, MigrationAuditOptions options, FactCollector facts)
     {
@@ -56,7 +61,32 @@ public sealed class MigrationScript
         _tables = facts.HasRollbackOrGoto ? [] : facts.Tables;
         _useStatements = facts.UseStatements;
         IndexesCreatedInScript = facts.Indexes;
-        _changes = SchemaChanges.Find(script);
+        AddsNotNullByDefault = options.AddsNotNullByDefault || facts.SetsNotNullByDefault;
+        _changes = options.Database is { Tables.Count: > 0 } ? SchemaChanges.Find(script) : null;
+    }
+
+    /// <summary>
+    /// True when the script has a SET that makes columns without NULL or NOT NULL not nullable. Where
+    /// it is in the script is ignored, so a column is rather reported than missed.
+    /// </summary>
+    internal bool AddsNotNullByDefault { get; }
+
+    /// <summary>
+    /// Whether an added column is NOT NULL: written so, implied by a primary key, or possibly by a
+    /// session setting when neither NULL nor NOT NULL is written.
+    /// </summary>
+    internal bool IsAddedNotNull(ColumnDefinition column, TableDefinition definition)
+    {
+        var written = column.Constraints.OfType<NullableConstraintDefinition>().FirstOrDefault();
+        if (written is not null)
+        {
+            return !written.Nullable;
+        }
+
+        return AddsNotNullByDefault
+            || column.Constraints.OfType<UniqueConstraintDefinition>().Any(c => c.IsPrimaryKey)
+            || definition.TableConstraints.OfType<UniqueConstraintDefinition>().Any(c => c.IsPrimaryKey
+                && c.Columns.Any(k => string.Equals(ColumnName(k.Column), column.ColumnIdentifier.Value, StringComparison.OrdinalIgnoreCase)));
     }
 
     public TSqlScript Script { get; }
@@ -115,28 +145,47 @@ public sealed class MigrationScript
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(at);
-        return Options.Database is { } database && _changes.TableIsUntouched(table, at.StartOffset)
-            ? database.Find(table)
+        return _changes?.TableIsUntouched(table, at.StartOffset) == true
+            ? Options.Database?.Find(table)
             : null;
     }
 
     /// <summary>The existing column, or null when it is unknown or an earlier statement may have changed it.</summary>
     public DatabaseColumn? DatabaseColumnAt(SchemaObjectName table, string column, TSqlFragment at) =>
         DatabaseTableAt(table, at) is { IsPlainRowstore: true } existing
-        && _changes.ColumnIsUntouched(table, column, at.StartOffset)
-            ? existing.FindColumn(column)
+        && _changes?.ColumnIsUntouched(table, column, at.StartOffset) == true
+            ? existing.FindColumn(column, Options.Database?.Collation)
             : null;
 
     /// <summary>
-    /// Existing indexes of <paramref name="table"/> that the script does not drop or disable anywhere.
-    /// Empty when one of <paramref name="columns"/> is missing, is added by the script or, on a case-sensitive database, could
-    /// mean two columns, because key columns are compared ignoring case.
+    /// True when an existing index that the script does not drop or disable anywhere starts with exactly
+    /// <paramref name="columns"/>, in any order. False when one of them is missing, is added by the
+    /// script or could mean two columns.
     /// </summary>
-    public IEnumerable<DatabaseIndex> DatabaseIndexesAt(SchemaObjectName table, IEnumerable<string> columns, TSqlFragment at) =>
-        DatabaseTableAt(table, at) is { } existing
-        && columns.All(column => existing.FindColumn(column) is not null && !_changes.AddsColumn(table, column))
-            ? existing.Indexes.Where(index => _changes.KeepsIndex(existing.Name, index))
-            : [];
+    public bool HasDatabaseIndexOn(SchemaObjectName table, IReadOnlyCollection<string> columns, TSqlFragment at)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        if (_changes is not { } changes || DatabaseTableAt(table, at) is not { } existing)
+        {
+            return false;
+        }
+
+        // The catalog's own spelling, so key columns can be compared exactly.
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var column in columns)
+        {
+            if (changes.AddsColumn(table, column) || existing.FindColumn(column, Options.Database?.Collation) is not { } found)
+            {
+                return false;
+            }
+
+            names.Add(found.Name);
+        }
+
+        return existing.Indexes.Any(index => changes.KeepsIndex(existing.Name, index)
+            && index.KeyColumns.Count >= names.Count
+            && names.SetEquals(index.KeyColumns.Take(names.Count)));
+    }
 
     private static string Qualifiers(SchemaObjectName name) =>
         $"{name.ServerIdentifier?.Value}.{name.DatabaseIdentifier?.Value}.{name.SchemaIdentifier?.Value}";
@@ -220,6 +269,13 @@ public sealed class MigrationScript
         public List<int> UseStatements { get; } = [];
 
         public override void Visit(UseStatement node) => UseStatements.Add(node.StartOffset);
+
+        public bool SetsNotNullByDefault { get; private set; }
+
+        public override void Visit(PredicateSetStatement node) =>
+            SetsNotNullByDefault |= node.IsOn
+                ? node.Options.HasFlag(SetOptions.AnsiNullDfltOff)
+                : (node.Options & (SetOptions.AnsiNullDfltOn | SetOptions.AnsiDefaults)) != 0;
 
         public override void Visit(RollbackTransactionStatement node)
         {

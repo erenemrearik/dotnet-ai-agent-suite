@@ -39,8 +39,8 @@ public sealed record MigrationDatabase(
         }
 
         var matches = Tables
-            .Where(t => Same(t.Name, name.BaseIdentifier.Value)
-                && (name.SchemaIdentifier is null || Same(t.Schema, name.SchemaIdentifier.Value)))
+            .Where(t => IsSameName(t.Name, name.BaseIdentifier.Value, Collation)
+                && (name.SchemaIdentifier is null || IsSameName(t.Schema, name.SchemaIdentifier.Value, Collation)))
             .Take(2)
             .ToList();
         return matches.Count == 1 ? matches[0] : null;
@@ -48,6 +48,21 @@ public sealed record MigrationDatabase(
 
     internal static bool Same(string? left, string? right) =>
         string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether two identifiers may be the same name. In Turkish and Azeri collations <c>i</c> and
+    /// <c>I</c> are different letters, so there, and when the collation is unknown, one does not match
+    /// the other.
+    /// </summary>
+    internal static bool IsSameName(string existing, string written, string? collation) =>
+        Same(existing, written)
+        && (!MayDistinguishDottedI(collation)
+            || existing.Zip(written).All(pair => pair.First == pair.Second || pair.First is not ('i' or 'I')));
+
+    private static bool MayDistinguishDottedI(string? collation) =>
+        collation is null
+        || collation.StartsWith("Turkish_", StringComparison.OrdinalIgnoreCase)
+        || collation.StartsWith("Azeri_", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>One existing table.</summary>
@@ -63,9 +78,12 @@ public sealed record DatabaseTable(
     IReadOnlyList<DatabaseColumn> Columns,
     IReadOnlyList<DatabaseIndex> Indexes)
 {
-    public DatabaseColumn? FindColumn(string name)
+    /// <summary>The one column <paramref name="name"/> can mean, or null when there is none or it is ambiguous.</summary>
+    /// <param name="name">Column name as the script writes it.</param>
+    /// <param name="databaseCollation">See <see cref="MigrationDatabase.Collation"/>; it decides which names are equal.</param>
+    public DatabaseColumn? FindColumn(string name, string? databaseCollation)
     {
-        var matches = Columns.Where(c => MigrationDatabase.Same(c.Name, name)).Take(2).ToList();
+        var matches = Columns.Where(c => MigrationDatabase.IsSameName(c.Name, name, databaseCollation)).Take(2).ToList();
         return matches.Count == 1 ? matches[0] : null;
     }
 }
