@@ -25,6 +25,7 @@
     <None Include="..\SqlAnalysis.Core.Tests\TestData\Plans\missing-index.sqlplan" Link="TestData\missing-index.sqlplan" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\SqlAnalysis.Core.Tests\TestData\CommandLogs\simple-console.txt" Link="TestData\simple-console.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\SqlAnalysis.Core.Tests\TestData\Migrations\ef-unsafe-release.sql" Link="TestData\ef-unsafe-release.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\action.yml" Link="TestData\action.yml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\EfSqlGuard.Mcp\.mcp\server.json" Link="TestData\server.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

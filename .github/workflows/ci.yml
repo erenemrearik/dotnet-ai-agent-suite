@@ -64,6 +64,28 @@ jobs:
           dotnet run --project evals/EfSqlGuard.Evals --configuration Release --no-build -- --require-server \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # Runs the GitHub Action with the package built from this commit.
+      - run: dotnet pack src/EfSqlGuard.Mcp --configuration Release --no-build --output "$RUNNER_TEMP/feed"
+
+      - name: Action passes a safe script
+        uses: ./
+        with:
+          script: tests/SqlAnalysis.Core.Tests/TestData/Migrations/ef-add-table-safe.sql
+          package-source: ${{ runner.temp }}/feed
+
+      - run: echo 'DROP TABLE [Orders];' > "$RUNNER_TEMP/unsafe.sql"
+
+      - name: Action fails an unsafe script (expected)
+        id: unsafe
+        continue-on-error: true
+        uses: ./
+        with:
+          script: ${{ runner.temp }}/unsafe.sql
+          package-source: ${{ runner.temp }}/feed
+
+      - name: The unsafe script failed
+        run: test "${{ steps.unsafe.outcome }}" = failure
+
       # Keeps the README demo working: it calls the built MCP server on the BrokenShop sample.
       - name: Demo
         env:

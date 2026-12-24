@@ -37,5 +37,8 @@ Keep credentials out of source control. Use a login that has only `db_datareader
 `SHOWPLAN`, on a non-production database. Query plans are estimated with `SET SHOWPLAN_XML ON`,
 so queries are compiled but never run.
 
+To check migrations in a build, run `audit <script.sql>`, which exits with 1 when a finding is
+`High` or worse, or use the GitHub Action in the repository.
+
 Source, rules, accuracy figures and a sample project:
 https://github.com/erenemrearik/dotnet-ai-agent-suite

@@ -37,4 +37,9 @@ public sealed class PackageManifestTests
         variable.GetProperty("isRequired").GetBoolean().ShouldBeFalse();
         variable.GetProperty("isSecret").GetBoolean().ShouldBeTrue();
     }
+
+    [Fact]
+    public void The_github_action_runs_this_version() =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestData", "action.yml"))
+            .ShouldContain($"dnx EfSqlGuard.Mcp@{PackageVersion} ");
 }

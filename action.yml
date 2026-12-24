@@ -1,0 +1,42 @@
+name: EF SQL Guard
+description: Flags EF Core migrations that lock tables, lose data or break running code on SQL Server, before you merge them.
+author: erenemrearik
+branding:
+  icon: database
+  color: blue
+
+inputs:
+  script:
+    description: Path of the migration script, the output of "dotnet ef migrations script". It is never run.
+    required: true
+  fail-on:
+    description: Lowest severity that fails the job. One of critical, high, medium, low or never.
+    default: high
+  migrations:
+    description: Folder with the migration classes. Findings are shown on the class of their migration.
+    default: .
+  package-source:
+    description: NuGet source to download EF SQL Guard from.
+    default: https://api.nuget.org/v3/index.json
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.0.x
+
+    # Inputs go through the environment, so their text is never part of the shell script. The tool
+    # starts outside the repository, whose global.json may ask for an older SDK.
+    - shell: bash
+      env:
+        SCRIPT: ${{ inputs.script }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        MIGRATIONS: ${{ inputs.migrations }}
+        PACKAGE_SOURCE: ${{ inputs.package-source }}
+      run: |
+        script=$(realpath -- "$SCRIPT")
+        migrations=$(realpath -- "$MIGRATIONS")
+        cd "$RUNNER_TEMP"
+        dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.5 --yes --source "$PACKAGE_SOURCE" -- \
+          audit "$script" --fail-on "$FAIL_ON" --migrations "$migrations" --format github

@@ -136,6 +136,58 @@ compact JSON. Parameter values and SQL literals are left out of the result, and 
 not certainly SQL or a name shows as `?`, which hides unquoted columns in hand-written SQL. Query
 tags are kept when they are plain words without digits, or a call site.
 
+### Check migrations in CI
+
+The GitHub Action audits the migrations a pull request adds, marks findings on their migration
+classes and fails the job when one is `High` or worse. It never runs the script and needs no
+database.
+
+```yaml
+name: Migration safety
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: src/Shop # The project that holds the Migrations folder.
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # The first parent of the merge commit is the base branch.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet tool install --global dotnet-ef
+
+      - name: Script the new migrations
+        run: |
+          last=$(git -c core.quotePath=false ls-tree -r --name-only HEAD^1 -- "$PROJECT/Migrations" \
+            | sed -nE '/\.Designer\.cs$/d; s#.*/([0-9]{14}_.+)\.cs$#\1#p' | sort | tail -n 1)
+          dotnet ef migrations script "${last:-0}" --project "$PROJECT" --output "$RUNNER_TEMP/migration.sql"
+
+      - uses: erenemrearik/dotnet-ai-agent-suite@v0.1.0-preview.6
+        with:
+          script: ${{ runner.temp }}/migration.sql
+          migrations: ${{ env.PROJECT }}/Migrations
+          # fail-on: critical, high (default), medium, low or never
+```
+
+A migration dated before the last one on the base branch is not in that script, so rebase and
+recreate it first. To accept a finding you have reviewed, make `fail-on` depend on a label:
+`fail-on: ${{ contains(github.event.pull_request.labels.*.name, 'migration-reviewed') && 'never' || 'high' }}`,
+and re-run the job from a new push, because a re-run keeps the old labels.
+
+Other build systems can run the same check. It exits with 0 when it passes, 1 for findings at or
+above `--fail-on` or a script that does not parse, and 2 when it could not run:
+
+```bash
+dnx EfSqlGuard.Mcp --prerelease --yes -- audit migration.sql --fail-on high
+```
+
 ### Results
 
 Results are JSON text, and severities are names such as `"High"`. The tools declare no output

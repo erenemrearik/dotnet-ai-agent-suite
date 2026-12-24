@@ -7,6 +7,13 @@ the API.
 
 ## [Unreleased]
 
+### Added
+
+- GitHub Action that audits the migrations of a pull request, annotates the migration classes,
+  writes a job summary and fails the job at a severity you choose.
+- `ef-sql-guard-mcp audit <script.sql>`: the same audit as a command with an exit code, for other
+  build systems.
+
 ## [0.1.0-preview.5] - 2026-12-24
 
 ### Added
