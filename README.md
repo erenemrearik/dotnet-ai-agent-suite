@@ -25,7 +25,7 @@ from NuGet. Leave `EF_SQL_GUARD_CONNECTION` unset for this example.
 ### Claude Code
 
 ```bash
-claude mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.4 --yes
+claude mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.5 --yes
 ```
 
 ### Cursor
@@ -37,7 +37,7 @@ Add this to `~/.cursor/mcp.json`. Merge the `ef-sql-guard` entry if `mcpServers`
   "mcpServers": {
     "ef-sql-guard": {
       "command": "dotnet",
-      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.4", "--yes"]
+      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.5", "--yes"]
     }
   }
 }
@@ -53,7 +53,7 @@ then quit and reopen Claude.
   "mcpServers": {
     "ef-sql-guard": {
       "command": "dotnet",
-      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.4", "--yes"]
+      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.5", "--yes"]
     }
   }
 }
@@ -62,7 +62,7 @@ then quit and reopen Claude.
 ### Codex
 
 ```bash
-codex mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.4 --yes
+codex mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.5 --yes
 ```
 
 ### Try it without SQL Server
@@ -109,9 +109,9 @@ names are sent as query parameters. Names that point to another database or serv
 
 An N+1 loop is invisible in any single query plan: each query is fine, there are just too many.
 `analyze_ef_log` reads the log instead and reports statements that run five times or more in one
-request: N+1 queries, identical queries, row-by-row writes and stored procedure calls. Each finding has the run count, the
-total time, the endpoint, the SQL and the query that ran just before, which is often the one being
-looped over.
+request: N+1 queries, identical queries, row-by-row writes and stored procedure calls. Each finding
+has the run count, the total time, the endpoint, the SQL and the query that ran just before, which
+is often the one being looped over.
 
 ```text
 Use analyze_ef_log on C:\logs\shop.log and show me where the N+1 queries come from.

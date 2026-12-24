@@ -23,7 +23,7 @@ Use the .NET 10 SDK or a newer SDK with the .NET 10 runtime. Start with a local 
   "mcpServers": {
     "ef-sql-guard": {
       "command": "dotnet",
-      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.4", "--yes"]
+      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.5", "--yes"]
     }
   }
 }

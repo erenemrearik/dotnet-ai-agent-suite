@@ -7,11 +7,13 @@ the API.
 
 ## [Unreleased]
 
+## [0.1.0-preview.5] - 2026-12-24
+
 ### Added
 
-- `analyze_ef_log`: finds N+1 and identical queries, row-by-row writes and procedure calls in an EF Core
-  command log, per request. It reads a local file or pasted text from the console formatters,
-  `LogTo` or Serilog, needs no database and leaves parameter values out of the result.
+- `analyze_ef_log`: finds N+1 and identical queries, row-by-row writes and procedure calls in an
+  EF Core command log, per request. It reads a local file or pasted text from the console
+  formatters, `LogTo` or Serilog, needs no database and leaves parameter values out of the result.
 
 ### Fixed
 
@@ -115,7 +117,8 @@ migrations and queries against SQL Server.
   The audit does not report this yet.
 - A query plan shows one query at a time, so N+1 loops have to be found in the C# code.
 
-[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.4...HEAD
+[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.5...HEAD
+[0.1.0-preview.5]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.4...v0.1.0-preview.5
 [0.1.0-preview.4]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.3...v0.1.0-preview.4
 [0.1.0-preview.3]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.2...v0.1.0-preview.3
 [0.1.0-preview.2]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.1...v0.1.0-preview.2

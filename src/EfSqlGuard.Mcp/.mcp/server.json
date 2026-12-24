@@ -3,7 +3,7 @@
   "name": "io.github.erenemrearik/ef-sql-guard",
   "title": "EF SQL Guard",
   "description": "Checks EF Core migrations and query plans on SQL Server and finds N+1 queries in logs.",
-  "version": "0.1.0-preview.4",
+  "version": "0.1.0-preview.5",
   "websiteUrl": "https://github.com/erenemrearik/dotnet-ai-agent-suite",
   "repository": {
     "url": "https://github.com/erenemrearik/dotnet-ai-agent-suite",
@@ -14,7 +14,7 @@
       "registryType": "nuget",
       "registryBaseUrl": "https://api.nuget.org/v3/index.json",
       "identifier": "EfSqlGuard.Mcp",
-      "version": "0.1.0-preview.4",
+      "version": "0.1.0-preview.5",
       "transport": {
         "type": "stdio"
       },
