@@ -71,7 +71,7 @@ With a provider configured in Goose, run this one-off review in PowerShell or Ba
 It uses the NuGet version tested with Goose CLI 1.64.0 on Windows.
 
 ```bash
-goose run --no-profile --with-extension "dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.5 --yes" -t "Use audit_ef_migration to review this SQL without executing it. Explain the risk and suggest a safer rollout. ALTER TABLE Customers DROP COLUMN Email;"
+goose run --no-profile --with-extension "dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.6 --yes" -t "Use audit_ef_migration to review this SQL without executing it. Explain the risk and suggest a safer rollout. ALTER TABLE Customers DROP COLUMN Email;"
 ```
 
 Expect **ESG002 · Critical · line 1**. The tool analyzes the SQL as text.
