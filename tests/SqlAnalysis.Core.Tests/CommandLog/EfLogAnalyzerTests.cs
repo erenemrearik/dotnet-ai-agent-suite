@@ -512,6 +512,92 @@ public sealed class EfLogAnalyzerTests
     }
 
     [Fact]
+    public void Repeats_outside_an_overlap_are_not_added_to_those_in_it()
+    {
+        const string start = "info: H[1]\n      Request starting HTTP/1.1 GET http://localhost/ - - -\n";
+        const string finish = "info: H[2]\n      Request finished HTTP/1.1 GET http://localhost/ - 200 - - 1ms\n";
+        var overlap = start + start + Times(3, _ => Entry(Lookup)) + finish + finish;
+
+        Analyze(Entry(Lookup) + start + Times(4, _ => Entry(Lookup)) + start + finish + finish).Findings.ShouldBeEmpty();
+        Analyze(overlap + overlap).Findings.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("/*\nAll orders of a customer\n*/ SELECT [o].[Id]\nFROM [Orders] AS [o]")]
+    [InlineData("/* All orders /* of a\ncustomer */ it's\n*/\nSELECT [o].[Id]\nFROM [Orders] AS [o]")]
+    public void Comments_over_several_lines_do_not_hide_a_repetition(string sql)
+    {
+        const string header = "[10:00:00 INF] Executed DbCommand (1ms) [Parameters=[@id='?'], CommandType='Text', CommandTimeout='30']\n";
+
+        Analyze(Times(5, _ => Entry(sql))).Findings.ShouldHaveSingleItem().Sql.ShouldBe("SELECT [o].[Id] FROM [Orders] AS [o]");
+        Analyze(Times(5, _ => $"{header}{sql}\n")).Findings.ShouldHaveSingleItem().Sql.ShouldBe("SELECT [o].[Id] FROM [Orders] AS [o]");
+    }
+
+    [Fact]
+    public void Text_after_a_comment_over_several_lines_never_reaches_the_result() =>
+        System.Text.Json.JsonSerializer.Serialize(Analyze(Times(5, _ => Entry("SELECT 1 /* a\nsecret */ FROM secret\n/* b\n*/ PASSWORD: secret"))))
+            .ShouldNotContain("secret");
+
+    [Fact]
+    public void The_preceding_query_of_another_overlap_is_not_named()
+    {
+        const string start = "info: H[1]\n      Request starting HTTP/1.1 GET http://localhost/ - - -\n";
+        const string finish = "info: H[2]\n      Request finished HTTP/1.1 GET http://localhost/ - 200 - - 1ms\n";
+
+        Analyze(start + start + Entry("SELECT 1 FROM [A]") + finish + finish + start + start + Times(5, _ => Entry(Lookup)))
+            .Findings.ShouldHaveSingleItem().PrecedingSql.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("?", "?, ?")]
+    [InlineData("$1", "$1, $2")]
+    public void Lists_of_positional_parameters_are_one_query(string one, string two) =>
+        Analyze(Times(3, _ => Entry($"SELECT * FROM [T] WHERE [Id] IN ({one})") + Entry($"SELECT * FROM [T] WHERE [Id] IN ({two})")))
+            .Findings.ShouldHaveSingleItem().Executions.ShouldBe(6);
+
+    [Fact]
+    public void Lists_with_a_different_number_of_positional_parameters_are_not_duplicates() =>
+        Analyze(Times(3, _ => Entry("SELECT * FROM [T] WHERE [Id] IN (?)", "") + Entry("SELECT * FROM [T] WHERE [Id] IN (?, ?)", "")))
+            .Findings.ShouldHaveSingleItem().Kind.ShouldBe(LogFindingKind.NPlusOne);
+
+    [Theory]
+    [InlineData("SELECT $$/*$$")]
+    [InlineData("SELECT 1 /* a")]
+    [InlineData("SELECT \"/*\"")]
+    [InlineData("/* a */ SELECT $$/*$$")]
+    [InlineData("/* a\n*/ SELECT $$/*$$")]
+    [InlineData("-- /*")]
+    public void Output_after_what_looks_like_an_open_comment_never_reaches_the_result(string sql)
+    {
+        const string header = "[10:00:00 INF] Executed DbCommand (1ms) [Parameters=[@id='?'], CommandType='Text', CommandTimeout='30']\n";
+        const string output = "Password: [secret]\n*/ [secret]\nFROM [T] AS secret";
+
+        foreach (var entry in (string[])[Entry($"{sql}\n{output}"), $"{header}{sql}\n{output}\n"])
+        {
+            System.Text.Json.JsonSerializer.Serialize(Analyze(Times(5, _ => entry) + Times(5, _ => Entry(Lookup)))).ShouldNotContain("secret");
+        }
+    }
+
+    [Fact]
+    public void System_functions_in_a_list_stay_apart() =>
+        Analyze(Times(3, _ => Entry("SELECT * FROM [T] WHERE [Id] IN (@@SPID)") + Entry("SELECT * FROM [T] WHERE [Id] IN (@@ROWCOUNT)")
+                + Entry("SELECT * FROM [T] WHERE [Id] IN ($IDENTITY)") + Entry("SELECT * FROM [T] WHERE [Id] IN ($ROWGUID)")))
+            .Findings.ShouldBeEmpty();
+
+    [Fact]
+    public void Names_that_look_like_a_list_stay_apart() =>
+        Analyze(Times(3, _ => Entry("SELECT [IN (@a)] FROM [T]", "") + Entry("SELECT [IN (@b)] FROM [T]", ""))).Findings.ShouldBeEmpty();
+
+    [Theory]
+    [InlineData("IN (1, 2)", "IN (...)")]
+    [InlineData("IN (N'a', @p)", "IN (...)")]
+    [InlineData("IN (SELECT [o].[Id] FROM [O] AS [o])", "IN (SELECT [o].[Id] FROM [O] AS [o])")]
+    [InlineData("IN (@p, [o].[Id])", "IN (@p, [o].[Id])")]
+    public void Only_lists_of_values_are_shortened(string list, string shown) =>
+        Analyze(Times(5, _ => Entry($"SELECT * FROM [T] WHERE [Id] {list}"))).Findings.ShouldHaveSingleItem()
+            .Sql.ShouldBe($"SELECT * FROM [T] WHERE [Id] {shown}");
+
+    [Fact]
     public void Queries_that_differ_after_a_text_with_a_line_break_stay_apart()
     {
         static string Query(int id) =>

@@ -130,7 +130,8 @@ internal sealed partial record SqlShape(string Key, string Shown, string Literal
         private readonly int _lastQuote = sql.AsSpan().LastIndexOfAny('\'', '"', '$');
         private string? _tag;
         private string _lead = string.Empty; // The word before, when it leads to a name.
-        private bool _isAfterDistinct; // IS DISTINCT FROM compares; it names no table.
+        private string _word = string.Empty; // The word before, when nothing but space or a comment follows it.
+        private (int Key, int Shown)? _list; // Where the values after IN ( start, while there are only values.
         private bool _isInName; // The token before was a shown name, so a dot continues it.
         private bool _continuesName; // The token before was that dot.
         private int _arrayDepth; // Inside the brackets of a PostgreSQL array, which hold values.
@@ -147,8 +148,8 @@ internal sealed partial record SqlShape(string Key, string Shown, string Literal
                 i = Next(i);
             }
 
-            var key = InList().Replace(_key.ToString().Trim(), "IN (...)");
-            var shown = _isWithheld ? Withheld : InList().Replace(_shown.ToString().Trim(), "IN (...)");
+            var key = _key.ToString().Trim();
+            var shown = _isWithheld ? Withheld : _shown.ToString().Trim();
             return new SqlShape(key, shown, _literals.ToString(), _tag, KindOf(key));
         }
 
@@ -208,15 +209,27 @@ internal sealed partial record SqlShape(string Key, string Shown, string Literal
                 return Word(i);
             }
 
-            if (c is '(' or ')')
+            if (c is '(' or ')' or '?')
             {
                 _literals.Append(c); // IN (1, 2) ... IN (3) and IN (1) ... IN (2, 3) have the same key.
             }
 
+            if (c == ')' && _list is { } list && _key.Length > list.Key)
+            {
+                _key.Length = list.Key;
+                _shown.Length = list.Shown;
+                _key.Append("...");
+                _shown.Append("...");
+            }
+
             _key.Append(c);
             _shown.Append(c);
+            _list = c == '(' && _word.Equals("IN", StringComparison.OrdinalIgnoreCase) ? (_key.Length, _shown.Length)
+                : c is ',' or '?' ? _list
+                : null;
             _continuesName = c == '.' && _isInName;
-            _isInName = _isAfterDistinct = false;
+            _isInName = false;
+            _word = string.Empty;
             _lead = string.Empty;
             return i + 1;
         }
@@ -242,9 +255,11 @@ internal sealed partial record SqlShape(string Key, string Shown, string Literal
             _key.Append(word);
             _shown.Append(isKnown ? word : "?");
             _isInName = false;
-            _lead = NameLeads.Contains(word) && !_isAfterDistinct ? word : string.Empty;
-            _isAfterDistinct = word.Equals("DISTINCT", StringComparison.OrdinalIgnoreCase);
-            if (word[0] == '@')
+            _lead = NameLeads.Contains(word) && !_word.Equals("DISTINCT", StringComparison.OrdinalIgnoreCase) ? word : string.Empty;
+            _word = word; // IS DISTINCT FROM compares; it names no table.
+            var isParameter = IsParameterSyntax().IsMatch(word);
+            _list = isParameter ? _list : null;
+            if (isParameter)
             {
                 _literals.Append(word).Append('\n'); // IN (@a) and IN (@b) have the same key.
             }
@@ -265,7 +280,9 @@ internal sealed partial record SqlShape(string Key, string Shown, string Literal
             }
 
             _lead = string.Empty;
-            _continuesName = _isAfterDistinct = false;
+            _word = string.Empty;
+            _list = null;
+            _continuesName = false;
             _isInName = true;
             return end;
         }
@@ -275,8 +292,8 @@ internal sealed partial record SqlShape(string Key, string Shown, string Literal
             _key.Append('?');
             _shown.Append('?');
             _literals.Append(sql, i, end - i).Append('\n');
-            _lead = string.Empty;
-            _continuesName = _isInName = _isAfterDistinct = false;
+            _word = _lead = string.Empty;
+            _continuesName = _isInName = false;
             return end;
         }
 
@@ -285,8 +302,9 @@ internal sealed partial record SqlShape(string Key, string Shown, string Literal
         {
             _key.Append(sql, i, end - i);
             _shown.Append('?');
-            _lead = string.Empty;
-            _continuesName = _isInName = _isAfterDistinct = false;
+            _word = _lead = string.Empty;
+            _list = null;
+            _continuesName = _isInName = false;
             return end;
         }
 
@@ -405,9 +423,6 @@ internal sealed partial record SqlShape(string Key, string Shown, string Literal
         private static bool IsNamePart(char c) => char.IsLetterOrDigit(c) || c is '_' or '@' or '#' or '$';
     }
 
-    [GeneratedRegex(@"\bIN \((?:\?|@\w+)(?:, ?(?:\?|@\w+))*\)", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
-    private static partial Regex InList();
-
     [GeneratedRegex(@"\b(?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE|EXEC|SET)\b", RegexOptions.NonBacktracking)]
     private static partial Regex StatementStart();
 
@@ -431,6 +446,10 @@ internal sealed partial record SqlShape(string Key, string Shown, string Literal
     // A web address, or a word that announces a credential.
     [GeneratedRegex(@"//|passw|pwd|secret|token|api.?key|credential|bearer|authoriz|private|signature", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
     private static partial Regex MayHoldSecret();
+
+    // @name or $1, but not @@SPID or $IDENTITY.
+    [GeneratedRegex(@"^(?:@[^@].*|\$\d+)$", RegexOptions.NonBacktracking)]
+    private static partial Regex IsParameterSyntax();
 
     [GeneratedRegex(@"[^\w\s.$#\[\]""`-]", RegexOptions.NonBacktracking)]
     private static partial Regex UnusualName();

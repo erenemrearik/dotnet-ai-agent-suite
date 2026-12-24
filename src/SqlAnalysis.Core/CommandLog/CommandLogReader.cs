@@ -8,10 +8,11 @@ namespace SqlAnalysis.Core.CommandLog;
 /// <summary>One "Executed DbCommand" entry.</summary>
 /// <param name="Sql">The command text.</param>
 /// <param name="Request">Identifies the request that ran it, or null when the log does not show one.</param>
+/// <param name="Overlap">Numbers the stretch of overlapping requests it is in when they hide its own, otherwise 0.</param>
 /// <param name="Parameters">As logged; values are <c>'?'</c> unless sensitive data logging is on.</param>
 /// <param name="Milliseconds">The logged duration.</param>
 /// <param name="Line">1-based line of the entry.</param>
-internal sealed record LoggedCommand(string Sql, string Parameters, long Milliseconds, int Line, string? Request)
+internal sealed record LoggedCommand(string Sql, string Parameters, long Milliseconds, int Line, string? Request, int Overlap)
 {
     /// <summary>
     /// Length of the part of <see cref="Sql"/> that is certainly SQL. The rest may be other output of
@@ -44,6 +45,8 @@ internal sealed partial class CommandLogReader
     private int _headerStart;
     private bool _isIndented;
     private bool _isInText;
+    private int _commentDepth;
+    private bool _isInFirstComment;
     private int? _shownLength;
     private string? _commandType;
     private HashSet<string> _parameterNames = [];
@@ -52,12 +55,18 @@ internal sealed partial class CommandLogReader
     private int _requestsStarted;
     private int _requestsActive;
     private bool _isOverlapping;
+    private int _overlaps;
 
     /// <summary>True when a request started before the previous one ended and no RequestId tells them apart.</summary>
     public bool HasOverlappingRequests { get; private set; }
 
-    /// <summary>Requests that another one overlapped: they may have run more commands than those known to be theirs.</summary>
-    public HashSet<string> OverlappedRequests { get; } = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The first request of each stretch of overlapping ones, and the number of the stretch: some of
+    /// the commands in it may be the request's too.
+    /// </summary>
+    public Dictionary<string, int> OverlappedRequests { get; } = new(StringComparer.Ordinal);
+
+    private int Overlap => _isOverlapping && Request is null ? _overlaps : 0;
 
     private string? Request =>
         _scopeRequest ?? (_requestsActive > 0 && !_isOverlapping ? string.Create(CultureInfo.InvariantCulture, $"#{_requestsStarted}") : null);
@@ -75,8 +84,8 @@ internal sealed partial class CommandLogReader
             {
                 if (ContinuesSql(line))
                 {
+                    ReadTokens(line);
                     _sql.Append(line).Append('\n');
-                    _isInText = EndsInText(line, _isInText);
                     continue;
                 }
 
@@ -165,9 +174,11 @@ internal sealed partial class CommandLogReader
         _parameterNames = SqlShape.ParameterNames(match.Groups["parameters"].Value);
         _shownLength = null;
         _isInText = false;
+        _commentDepth = 0;
+        _isInFirstComment = false;
         _sql.Clear().Append(match.Groups["sql"].Value.Trim());
         _pending = new LoggedCommand(
-            string.Empty, match.Groups["parameters"].Value, Milliseconds(match.Groups["ms"].Value), _headerStart, Request);
+            string.Empty, match.Groups["parameters"].Value, Milliseconds(match.Groups["ms"].Value), _headerStart, Request, Overlap);
         return _sql.Length > 0;
     }
 
@@ -183,9 +194,9 @@ internal sealed partial class CommandLogReader
         // The command ends at a line that cannot continue it, or where the indentation of the entry does.
         var isFirst = _sql.Length == 0;
         var continues = (_isIndented ? char.IsWhiteSpace(line[0]) : !EntryStart().IsMatch(line))
-            && (isFirst || _isInText || AnySqlLine().IsMatch(line) || IsUnfinished());
+            && (isFirst || _isInText || _commentDepth > 0 || AnySqlLine().IsMatch(line) || IsUnfinished());
         if (continues && !isFirst && _shownLength is null
-            && !(EfSqlLine().IsMatch(line) && SqlShape.IsCertainlySql(line, _parameterNames)))
+            && !IsShown(line))
         {
             _shownLength = _sql.Length;
         }
@@ -193,28 +204,65 @@ internal sealed partial class CommandLogReader
         return continues;
     }
 
-    // True when a line leaves a SQL string open, so that the next line belongs to it whatever it says.
-    private static bool EndsInText(string line, bool isInText)
+    // The comment a command starts with never reaches the result, so only what follows it has to be
+    // SQL. What looks like a later comment may be text, such as $$/*$$, and hides nothing for certain.
+    private bool IsShown(string line)
     {
-        var close = isInText ? '\'' : '\0';
-        for (var i = 0; i < line.Length; i++)
+        var rest = _isInFirstComment ? line[CommentEnd(line, 0, _commentDepth).Index..] : line;
+        return (_isInFirstComment && string.IsNullOrWhiteSpace(rest))
+            || (EfSqlLine().IsMatch(rest) && SqlShape.IsCertainlySql(rest, _parameterNames));
+    }
+
+    // Remembers whether a line leaves a string or a block comment open, so that the next line belongs
+    // to the command whatever it says.
+    private void ReadTokens(string line)
+    {
+        var start = line.AsSpan().TrimStart();
+        _isInFirstComment = _sql.Length == 0
+            ? start.StartsWith("/*") && CommentEnd(line, line.Length - start.Length + 2, 1).Depth > 0
+            : _isInFirstComment && CommentEnd(line, 0, _commentDepth).Depth > 0;
+        var close = _isInText ? '\'' : '\0';
+        (var i, _commentDepth) = CommentEnd(line, 0, _commentDepth);
+        while (i < line.Length)
         {
             var c = line[i];
+            var next = i + 1 < line.Length ? line[i + 1] : '\0';
             if (close != '\0')
             {
                 close = c == close ? '\0' : close;
             }
-            else if (c == '-' && i + 1 < line.Length && line[i + 1] == '-')
+            else if (c == '-' && next == '-')
             {
-                return false;
+                break;
+            }
+            else if (c == '/' && next == '*')
+            {
+                (i, _commentDepth) = CommentEnd(line, i + 2, 1);
+                continue;
             }
             else
             {
                 close = c switch { '\'' or '"' or '`' => c, '[' => ']', _ => close };
             }
+
+            i++;
         }
 
-        return close == '\'';
+        _isInText = close == '\'';
+    }
+
+    // Where the block comment that is open at start ends, and how many are still open there. T-SQL nests them.
+    private static (int Index, int Depth) CommentEnd(string line, int start, int depth)
+    {
+        var i = start;
+        while (depth > 0 && i < line.Length)
+        {
+            var step = string.CompareOrdinal(line, i, "/*", 0, 2) == 0 ? 1 : string.CompareOrdinal(line, i, "*/", 0, 2) == 0 ? -1 : 0;
+            depth += step;
+            i += step == 0 ? 1 : 2;
+        }
+
+        return (Math.Min(i, line.Length), depth);
     }
 
     // True when the SQL so far ends where a statement cannot, such as after the comma of a column list.
@@ -234,9 +282,10 @@ internal sealed partial class CommandLogReader
         {
             if (_requestsActive > 0 && _scopeRequest is null && Request is { } overlapped)
             {
-                OverlappedRequests.Add(overlapped);
+                OverlappedRequests[overlapped] = _overlaps + 1;
             }
 
+            _overlaps += _requestsActive > 0 && !_isOverlapping ? 1 : 0;
             _isOverlapping |= _requestsActive > 0; // Which one a command belongs to is unknown until all have finished.
             HasOverlappingRequests |= _isOverlapping && _scopeRequest is null;
             _requestsStarted++;
@@ -291,13 +340,13 @@ internal sealed partial class CommandLogReader
             if (Find(places, "commandText") is { } sql)
             {
                 command = new LoggedCommand(
-                    sql, Find(places, "parameters") ?? string.Empty, Milliseconds(Find(places, "elapsed")), _line, Request)
+                    sql, Find(places, "parameters") ?? string.Empty, Milliseconds(Find(places, "elapsed")), _line, Request, Overlap)
                     .WithType(Find(places, "commandType"));
             }
             else if (CommandHeader().Match(message) is { Success: true } match)
             {
                 command = new LoggedCommand(
-                    match.Groups["sql"].Value, match.Groups["parameters"].Value, Milliseconds(match.Groups["ms"].Value), _line, Request)
+                    match.Groups["sql"].Value, match.Groups["parameters"].Value, Milliseconds(match.Groups["ms"].Value), _line, Request, Overlap)
                     .WithType(match.Groups["type"].Value);
             }
 

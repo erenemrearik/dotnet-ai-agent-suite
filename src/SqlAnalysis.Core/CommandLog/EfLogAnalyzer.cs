@@ -30,15 +30,15 @@ public sealed class EfLogAnalyzer : IEfLogAnalyzer
     {
         ArgumentNullException.ThrowIfNull(lines);
         var reader = new CommandLogReader();
-        var groups = new Dictionary<(string? Request, UInt128 Shape), Repeats>();
-        var previous = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var groups = new Dictionary<(string? Request, int Overlap, UInt128 Shape), Repeats>();
+        var previous = new Dictionary<(string? Request, int Overlap), string?>();
         var texts = new HashSet<string>(StringComparer.Ordinal); // One copy of each text, however many requests show it.
         var commandCount = 0;
         foreach (var command in reader.Read(lines))
         {
             commandCount++;
             var shape = SqlShape.Of(command.Sql, command.Parameters);
-            var request = command.Request ?? string.Empty;
+            var request = (command.Request, command.Overlap);
             if (shape.Kind == StatementKind.Other)
             {
                 // Not a query to loop over, and perhaps not even SQL when the log was cut off.
@@ -51,10 +51,10 @@ public sealed class EfLogAnalyzer : IEfLogAnalyzer
                     ? shape.Shown
                     : SqlShape.Of(command.Sql[..command.ShownLength], command.Parameters).Shown + " ...",
                 MaxSqlLength));
-            var key = (command.Request, Digest(shape.Key));
+            var key = (command.Request, command.Overlap, Shape: Digest(shape.Key));
             if (!groups.TryGetValue(key, out var repeats))
             {
-                repeats = new Repeats(command.Request, key.Item2, shape.Kind, command.Line)
+                repeats = new Repeats(command.Request, key.Shape, shape.Kind, command.Line)
                 {
                     Sql = shown!,
                     Tag = Shared(texts, Cut(shape.Tag, MaxTagLength)),
@@ -67,10 +67,11 @@ public sealed class EfLogAnalyzer : IEfLogAnalyzer
             previous[request] = shown;
         }
 
-        // Too few to report by themselves, but the rest may be among the commands of no known request.
-        foreach (var part in groups.Values.Where(g => g.Count < MinExecutions && g.Request is not null && reader.OverlappedRequests.Contains(g.Request)).ToList())
+        // Too few to report by themselves, but the rest may be among the commands of the overlap that followed.
+        foreach (var part in groups.Values.Where(g => g.Count < MinExecutions && g.Request is not null))
         {
-            if (groups.TryGetValue((null, part.Shape), out var rest))
+            if (reader.OverlappedRequests.TryGetValue(part.Request!, out var overlap)
+                && groups.TryGetValue((null, overlap, part.Shape), out var rest))
             {
                 rest.Add(part);
             }
@@ -84,7 +85,7 @@ public sealed class EfLogAnalyzer : IEfLogAnalyzer
             .ThenByDescending(f => f.Executions)
             .ThenBy(f => f.LineNumber)
             .ToList();
-        var requests = previous.Keys.Count(request => request.Length > 0);
+        var requests = previous.Keys.Count(k => k.Request is not null);
         return new LogAnalysis(
             commandCount,
             requests,
@@ -132,7 +133,7 @@ public sealed class EfLogAnalyzer : IEfLogAnalyzer
     private static string? Note(int commands, int requests, bool overlapping) => (commands, requests, overlapping) switch
     {
         (0, _, _) => "No 'Executed DbCommand' entries found. Set the log level of Microsoft.EntityFrameworkCore.Database.Command to Information.",
-        (_, _, true) => "Requests overlap in this log, so their commands are counted for the whole log. Turn on IncludeScopes to log the RequestId.",
+        (_, _, true) => "Requests overlap in this log, so commands logged while they do are counted together. Turn on IncludeScopes to log the RequestId.",
         (_, 0, _) => "The log does not show which request ran a command, so counts cover the whole log. "
             + "Log one request only, or set Microsoft.AspNetCore.Hosting.Diagnostics to Information.",
         _ => null,
