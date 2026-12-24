@@ -38,5 +38,5 @@ runs:
         script=$(realpath -- "$SCRIPT")
         migrations=$(realpath -- "$MIGRATIONS")
         cd "$RUNNER_TEMP"
-        dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.5 --yes --source "$PACKAGE_SOURCE" -- \
+        dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.6 --yes --source "$PACKAGE_SOURCE" -- \
           audit "$script" --fail-on "$FAIL_ON" --migrations "$migrations" --format github

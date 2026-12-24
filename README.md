@@ -25,7 +25,7 @@ from NuGet. Leave `EF_SQL_GUARD_CONNECTION` unset for this example.
 ### Claude Code
 
 ```bash
-claude mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.5 --yes
+claude mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.6 --yes
 ```
 
 ### Cursor
@@ -37,7 +37,7 @@ Add this to `~/.cursor/mcp.json`. Merge the `ef-sql-guard` entry if `mcpServers`
   "mcpServers": {
     "ef-sql-guard": {
       "command": "dotnet",
-      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.5", "--yes"]
+      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.6", "--yes"]
     }
   }
 }
@@ -53,7 +53,7 @@ then quit and reopen Claude.
   "mcpServers": {
     "ef-sql-guard": {
       "command": "dotnet",
-      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.5", "--yes"]
+      "args": ["dnx", "EfSqlGuard.Mcp@0.1.0-preview.6", "--yes"]
     }
   }
 }
@@ -62,7 +62,7 @@ then quit and reopen Claude.
 ### Codex
 
 ```bash
-codex mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.5 --yes
+codex mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.6 --yes
 ```
 
 ### Try it without SQL Server

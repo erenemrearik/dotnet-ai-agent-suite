@@ -7,6 +7,8 @@ the API.
 
 ## [Unreleased]
 
+## [0.1.0-preview.6] - 2026-12-24
+
 ### Added
 
 - GitHub Action that audits the migrations of a pull request, annotates the migration classes,
@@ -124,7 +126,8 @@ migrations and queries against SQL Server.
   The audit does not report this yet.
 - A query plan shows one query at a time, so N+1 loops have to be found in the C# code.
 
-[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.5...HEAD
+[Unreleased]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.6...HEAD
+[0.1.0-preview.6]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.5...v0.1.0-preview.6
 [0.1.0-preview.5]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.4...v0.1.0-preview.5
 [0.1.0-preview.4]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.3...v0.1.0-preview.4
 [0.1.0-preview.3]: https://github.com/erenemrearik/dotnet-ai-agent-suite/compare/v0.1.0-preview.2...v0.1.0-preview.3
