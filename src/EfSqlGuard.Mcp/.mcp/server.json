@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
   "name": "io.github.erenemrearik/ef-sql-guard",
   "title": "EF SQL Guard",
-  "description": "Checks EF Core migration scripts and the estimated plans of EF Core queries on SQL Server.",
+  "description": "Checks EF Core migrations and query plans on SQL Server and finds N+1 queries in logs.",
   "version": "0.1.0-preview.4",
   "websiteUrl": "https://github.com/erenemrearik/dotnet-ai-agent-suite",
   "repository": {

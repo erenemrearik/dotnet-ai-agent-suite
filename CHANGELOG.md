@@ -7,6 +7,12 @@ the API.
 
 ## [Unreleased]
 
+### Added
+
+- `analyze_ef_log`: finds N+1 and identical queries, row-by-row writes and procedure calls in an EF Core
+  command log, per request. It reads a local file or pasted text from the console formatters,
+  `LogTo` or Serilog, needs no database and leaves parameter values out of the result.
+
 ### Fixed
 
 - `ESG001` and `ESG008` treat an added column without `NULL` or `NOT NULL` as `NOT NULL` when the

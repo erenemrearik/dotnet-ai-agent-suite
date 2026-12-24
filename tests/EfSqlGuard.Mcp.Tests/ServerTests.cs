@@ -20,13 +20,13 @@ public sealed class ServerTests
         string.Concat(result.Content.OfType<TextContentBlock>().Select(t => t.Text));
 
     [Fact]
-    public async Task Lists_three_read_only_tools()
+    public async Task Lists_four_read_only_tools()
     {
         await using var server = await InMemoryServer.StartAsync();
 
         var tools = await server.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        tools.Select(t => t.Name).Order(StringComparer.Ordinal).ShouldBe(["analyze_ef_query", "audit_ef_migration", "inspect_schema_safe"]);
+        tools.Select(t => t.Name).Order(StringComparer.Ordinal).ShouldBe(["analyze_ef_log", "analyze_ef_query", "audit_ef_migration", "inspect_schema_safe"]);
         foreach (var tool in tools)
         {
             var annotations = tool.ProtocolTool.Annotations.ShouldNotBeNull();

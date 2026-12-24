@@ -15,6 +15,9 @@ public sealed record EfSqlGuardOptions
     /// <summary>Largest SQL text a tool accepts, in characters.</summary>
     public int MaxSqlCharacters { get; init; } = 2_000_000;
 
+    /// <summary>Largest log a tool reads, in characters, whether it is passed as text or as a file.</summary>
+    public int MaxLogCharacters { get; init; } = 50_000_000;
+
     public static EfSqlGuardOptions FromEnvironment() => new()
     {
         ConnectionString = Environment.GetEnvironmentVariable(ConnectionVariable) is { Length: > 0 } value

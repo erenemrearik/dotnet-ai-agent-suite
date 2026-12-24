@@ -5,6 +5,7 @@ using EfSqlGuard.Mcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
+using SqlAnalysis.Core.CommandLog;
 using SqlAnalysis.Core.ExecutionPlan;
 using SqlAnalysis.Core.Schema;
 using SqlAnalysis.Core.ScriptDom;
@@ -26,6 +27,7 @@ public static class EfSqlGuardServer
         // A factory, not the type: DI would pick the IEnumerable<IMigrationRule> constructor with
         // an empty rule list and report every script as safe.
         services.AddSingleton<IMigrationSafetyAnalyzer>(_ => new MigrationSafetyAnalyzer());
+        services.AddSingleton<IEfLogAnalyzer, EfLogAnalyzer>();
         services.AddSingleton<IShowPlanSummarizer, ShowPlanSummarizer>();
         services.AddSingleton<IShowPlanXmlFetcher, ConfiguredShowPlanFetcher>();
         services.AddSingleton<ISchemaInspector, ConfiguredSchemaInspector>();
@@ -47,7 +49,8 @@ public static class EfSqlGuardServer
             })
             .WithTools<MigrationTools>(JsonOptions)
             .WithTools<EfQueryTools>(JsonOptions)
-            .WithTools<SchemaTools>(JsonOptions);
+            .WithTools<SchemaTools>(JsonOptions)
+            .WithTools<LogTools>(JsonOptions);
 
     private static JsonSerializerOptions CreateJsonOptions()
     {

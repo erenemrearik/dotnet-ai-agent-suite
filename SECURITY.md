@@ -13,6 +13,11 @@ Fixes go to `main`. Check the [changelog](CHANGELOG.md) for published versions.
 - Plan analysis and schema inspection need a SQL Server connection. Use a dedicated
   non-production account with `db_datareader` and `SHOWPLAN`. Read-only application
   intent alone does not enforce permissions.
+- `analyze_ef_log` reads the local file whose path it is given and refuses network and
+  device paths. It returns SQL without literals or parameter values, query tags and
+  endpoint names, and no other log content.
+  The path is checked before it is opened, so do not name a file in a folder where
+  someone you do not trust can swap folders for links.
 - Treat input SQL, plans and metadata as sensitive. Tool responses go to the MCP
   client. Keep connection strings out of source control and redact reports.
 - The separate demo creates, populates and drops a temporary database using LocalDB

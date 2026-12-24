@@ -44,7 +44,14 @@ that pattern and does not report it.
 | `GET /customers/search?email=` | `Contains` becomes `LIKE '%...%'` | Clustered index scan of `Customers` |
 | `GET /customers/{id}/orders` | Counts each order's lines with its own query: N+1 | Nothing: each query is fine alone; the loop is in C# |
 
-The last row is on purpose: a plan only sees one query, so N+1 has to be found in the C# code.
+The last row is on purpose: a plan only sees one query. `analyze_ef_log` finds the loop in the log:
+
+```bash
+dotnet run --Logging:LogLevel:Microsoft.AspNetCore=Information > shop.log
+curl http://localhost:5000/customers/7/orders      # in another terminal
+```
+
+It reports `SELECT COUNT(*) FROM [OrderLines] ...` with 25 executions in one request.
 
 ## Try it with the MCP server
 

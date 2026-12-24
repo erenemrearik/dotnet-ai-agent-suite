@@ -92,6 +92,7 @@ are read-only.
 | `audit_ef_migration` | `migrationSql`: a migration script, e.g. from `dotnet ef migrations script` | Optional |
 | `analyze_ef_query` | `sql`: a query from EF Core's `ToQueryString()` | Yes |
 | `inspect_schema_safe` | `tableNames`: up to 5 names such as `dbo.Orders` | Yes |
+| `analyze_ef_log` | `logPath` or `logText`: an application log with EF Core's executed commands | No |
 
 With `EF_SQL_GUARD_CONNECTION` set, `audit_ef_migration` reads the column types, indexes and
 edition behind the tables a script alters, from catalog views only. It then leaves out changes that
@@ -104,6 +105,39 @@ read, the audit falls back to the script alone.
 indexes and its foreign keys, and it shows whether each foreign key has a supporting index. Table
 names are sent as query parameters. Names that point to another database or server are refused.
 
+### Find N+1 queries in a log
+
+An N+1 loop is invisible in any single query plan: each query is fine, there are just too many.
+`analyze_ef_log` reads the log instead and reports statements that run five times or more in one
+request: N+1 queries, identical queries, row-by-row writes and stored procedure calls. Each finding has the run count, the
+total time, the endpoint, the SQL and the query that ran just before, which is often the one being
+looped over.
+
+```text
+Use analyze_ef_log on C:\logs\shop.log and show me where the N+1 queries come from.
+```
+
+EF Core logs commands at `Information` level by default. To let the tool count per request, log
+request starts too:
+
+```json
+"Logging": {
+  "LogLevel": {
+    "Microsoft.EntityFrameworkCore.Database.Command": "Information",
+    "Microsoft.AspNetCore.Hosting.Diagnostics": "Information",
+    "Microsoft.AspNetCore.Routing.EndpointMiddleware": "Information"
+  }
+}
+```
+
+For requests that overlap, turn on `IncludeScopes` so each entry carries its `RequestId`. The tool
+reads the console formatters (simple, single-line, JSON), `LogTo` output and Serilog text or
+compact JSON. Parameter values and SQL literals are left out of the result, and any word that is
+not certainly SQL or a name shows as `?`, which hides unquoted columns in hand-written SQL. Query
+tags are kept when they are plain words without digits, or a call site.
+
+### Results
+
 Results are JSON text, and severities are names such as `"High"`. The tools declare no output
 schema, which keeps the tool list small. A rejected input returns a tool error that explains why.
 
@@ -114,6 +148,7 @@ as `io.github.erenemrearik/ef-sql-guard`.
 ### Security and permissions
 
 The local server parses migration SQL in memory. It never applies migrations.
+`analyze_ef_log` opens only the local file it is given, never a network path.
 For query plans, schema inspection or schema-aware audits, supply `EF_SQL_GUARD_CONNECTION` to the server
 through your client's environment settings. Keep credentials out of prompts and
 version-controlled files. Restart the server after changing the environment.

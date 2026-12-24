@@ -29,7 +29,7 @@ public sealed class StdioProcessTests
 
         client.ServerInfo.ShouldNotBeNull().Name.ShouldBe(EfSqlGuardServer.Name);
         var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-        tools.Count.ShouldBe(3);
+        tools.Count.ShouldBe(4);
 
         var result = await client.CallToolAsync(
             "audit_ef_migration",
@@ -63,7 +63,7 @@ public sealed class StdioProcessTests
                 transport, cancellationToken: TestContext.Current.CancellationToken);
 
             var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
-            tools.Count.ShouldBe(3);
+            tools.Count.ShouldBe(4);
         }
         finally
         {

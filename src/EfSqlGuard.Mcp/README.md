@@ -12,6 +12,7 @@ applying migrations or executing submitted queries. All tools are read-only.
 | `audit_ef_migration` | Flags statements in a migration script that are unsafe on a live database: `NOT NULL` columns without a default, dropped columns and tables, renames, type changes and added columns that rewrite every row, offline index builds, foreign keys without an index, unbatched data changes inside a transaction | Optional: with one, it also uses the current schema and edition |
 | `analyze_ef_query` | Summarises the estimated plan of a query from EF Core's `ToQueryString()`: scans that filter row by row, key lookups, implicit conversions, joins without a predicate, missing indexes | Yes |
 | `inspect_schema_safe` | Row counts, indexes and foreign keys (with whether each has a supporting index) for up to 5 tables, from catalog views only | Yes |
+| `analyze_ef_log` | Finds N+1 queries, identical queries and row-by-row writes in a log file with EF Core's executed commands, per request, without returning parameter values | No |
 
 ## Use it
 
