@@ -65,6 +65,18 @@ then quit and reopen Claude.
 codex mcp add ef-sql-guard -- dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.6 --yes
 ```
 
+### Goose CLI
+
+With a provider configured in Goose, run this one-off review in PowerShell or Bash.
+It uses the NuGet version tested with Goose CLI 1.64.0 on Windows.
+
+```bash
+goose run --no-profile --with-extension "dotnet dnx EfSqlGuard.Mcp@0.1.0-preview.5 --yes" -t "Use audit_ef_migration to review this SQL without executing it. Explain the risk and suggest a safer rollout. ALTER TABLE Customers DROP COLUMN Email;"
+```
+
+Expect **ESG002 · Critical · line 1**. The tool analyzes the SQL as text.
+You can try this without SQL Server. The `--no-profile` flag skips your usual extensions for this run.
+
 ### Try it without SQL Server
 
 Start a new session and paste this prompt.
